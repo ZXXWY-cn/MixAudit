@@ -13,6 +13,16 @@ MixAudit is a zero-dependency, offline Python 3.9+ and browser tool that audits 
 
 👉 **[Open the Live Demo](https://zxxwy-cn.github.io/MixAudit/)** or drop a CSV into the offline report.
 
+## Import lm-evaluation-harness results
+
+Compare two or more runs with the Python standard library. Try the synthetic example offline, then open `harness-report/index.html`.
+
+```sh
+python3 import_lm_eval.py A=examples/lm_eval/A B=examples/lm_eval/B -o harness.csv --report harness-report
+```
+
+Replace the two paths with separate single-run `--log_samples` folders for paired analysis or two `results_*.json` files for grouped counts. Defaults to `acc,none` grouped by task. See [commands, filters and format requirements](docs/lm-eval.md).
+
 ## Built-in datasets
 
 Run `python3 build_demo.py` and open `mix-report/index.html`. Ten presets cover SWE-bench Verified, MMLU-Pro, MMLU, BIG-Bench Hard, HumanEval+ (29-task EvalPerf subset), MGSM, MMMU validation, LiveCodeBench (difficulty and quarter), and SWE-bench Multilingual. CLI exports describe the primary dataset. Run `python3 mixaudit.py examples/mmmu.csv` to export another preset.

@@ -13,6 +13,16 @@ MixAudit 是一个零第三方依赖的离线评测排名敏感性分析工具�
 
 👉 **[在线演示](https://zxxwy-cn.github.io/MixAudit/)** · 也可以拖入自己的 CSV，在浏览器内离线计算。
 
+## 导入 lm-evaluation-harness 结果
+
+使用 Python 标准库读取两个或更多模型的评测结果。下面的合成示例无需下载模型，运行后打开 `harness-report/index.html`。
+
+```sh
+python3 import_lm_eval.py A=examples/lm_eval/A B=examples/lm_eval/B -o harness.csv --report harness-report --lang zh
+```
+
+把 A、B 的路径替换为各自一次运行的 `--log_samples` 输出目录，或都换成 `results_*.json` 文件。默认按任务分组，读取 `acc,none`。可用 `--metric`、`--filter`、重复的 `--task` 选择数据。逐题日志还支持 `--group-by subject` 按 `doc.subject` 分组和配对重采样。汇总模式要求各任务有效题数一致且能还原整数答对数，无法计算配对置信区间。[完整示例及限制](docs/lm-eval.md)
+
 ## 内置数据
 
 运行 `python3 build_demo.py --lang zh`，打开 `mix-report/index.html`。10 个预设包含 SWE-bench Verified、MMLU-Pro、MMLU、BIG-Bench Hard、HumanEval+（EvalPerf 的 29 题子集）、MGSM、MMMU 验证集、LiveCodeBench（难度和季度两个视图）与 SWE-bench Multilingual。命令行导出的 CSV 对应首个数据集。单独分析可运行 `python3 mixaudit.py examples/mmmu.csv`。
