@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/ZXXWY-cn/MixAudit/actions/workflows/ci.yml/badge.svg)](https://github.com/ZXXWY-cn/MixAudit/actions/workflows/ci.yml)
 [![GitHub Pages](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-007969)](https://zxxwy-cn.github.io/MixAudit/)
+[![DOI](https://zenodo.org/badge/github/1497612846.svg)](https://doi.org/10.5281/zenodo.25242319)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **How robust are benchmark rankings to changes in test distribution?**
