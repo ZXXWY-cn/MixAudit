@@ -35,3 +35,22 @@ python3 import_lm_eval.py A=examples/lm_eval/A/results_2026-01-01T00-00-00.json 
 ```
 
 Supply a file instead of a directory for every model. Results must have matching per-task `n-samples.TASK.effective` counts. Only leaf tasks with counts are included, preventing double counting of aggregate groups. Use only binary mean metrics (`acc`, `acc_norm`, `exact_match`) stored as `results.TASK["metric,filter"]`. Rates must yield integral correct counts within 1e-7. Summary files cannot establish sample identity or paired confidence intervals. Perplexity, F1, predictions without scores and leaderboard tables are outside this adapter's scope.
+
+## Replay real logs
+
+This check uses [W&B's published harness outputs](https://github.com/wandb/lm-eval-harness-importer/tree/82fdd9e7a279a558ae2fbc6ddfe9bae1d50bac7d/sample-eval-output). The repository includes [checksums and expected counts](lm-eval-verification.json) only. No upstream prompts or responses are bundled.
+
+```sh
+curl -fL https://codeload.github.com/wandb/lm-eval-harness-importer/zip/82fdd9e7a279a558ae2fbc6ddfe9bae1d50bac7d -o wandb-logs.zip
+python3 verify_lm_eval.py wandb-logs.zip
+```
+
+The verifier compares GPT-4o and GPT-5 sample identities across 47 BIG-Bench simple text editing items and 100 tinyGSM8k items. It checks both strict-match and flexible-extract separately (the same 100 questions). BIG-Bench counts agree with both summary files. tinyGSM8k counts are unweighted, so they should not be compared directly to the published aggregate. This is an importer check only. No model was run and no conclusions about relative model quality should be inferred.
+
+When each task has its own run or filter, select one unique run per task with repeated `--task-filter TASK=FILTER`. This replaces `--task` and `--filter` for samples. From the extracted sample-eval-output directory use the following arguments with the importer.
+
+```sh
+python3 /path/to/import_lm_eval.py GPT4o=gpt-4o GPT5=gpt-5 --metric exact_match \
+  --task-filter bigbench_simple_text_editing_generate_until=none \
+  --task-filter tinyGSM8k=strict-match -o paired.csv --report report
+```
