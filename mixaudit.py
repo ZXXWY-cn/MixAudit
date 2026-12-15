@@ -37,29 +37,82 @@ def read_counts(path):
     return models, sizes, counts
 
 
-def margin(gaps, weights):
-    """Minimum total variation needed to tie, assuming a positive overall gap."""
-    target = min(gaps, key=gaps.get)
-    if gaps[target] > 0:
-        return None, []
-    remaining = sum(weights[g]*d for g, d in gaps.items())
+def _solve_transfers(gaps, weights, bounds=None, stop_at_zero=True):
+    """Run exact two-pointer greedy transfers under per-group weight bounds."""
+    resolved = {g: (F(0), F(1)) for g in weights} if bounds is None else bounds
+    supply, cap = {}, {}
+    for g, w in weights.items():
+        lo, hi = resolved[g]
+        if not (0 <= lo <= w <= hi <= 1):
+            raise ValueError(f"Group {g}: require 0 <= lo <= weight <= hi <= 1")
+        supply[g] = w - lo
+        cap[g] = hi - w
+    donors = sorted((g for g in weights if supply[g] > 0), key=gaps.get, reverse=True)
+    receivers = sorted((g for g in weights if cap[g] > 0), key=gaps.get)
+    remaining = sum(weights[g] * d for g, d in gaps.items())
     moves = []
-    # Every unit moved to the smallest gap gives the largest possible decrease.
-    # Drain the largest gaps first, up to their available probability mass.
-    for g in sorted(gaps, key=gaps.get, reverse=True):
-        if remaining == 0:
+    di = ri = 0
+    while di < len(donors) and ri < len(receivers):
+        if stop_at_zero and remaining <= 0:
             break
-        gain = gaps[g] - gaps[target]
-        amount = min(weights[g], remaining/gain)
-        moves.append((g, target, amount))
-        remaining -= gain*amount
+        src, dst = donors[di], receivers[ri]
+        gain = gaps[src] - gaps[dst]
+        if gain <= 0:
+            break
+        avail = min(supply[src], cap[dst])
+        amount = min(avail, remaining / gain) if stop_at_zero else avail
+        if amount > 0:
+            moves.append((src, dst, amount))
+            supply[src] -= amount
+            cap[dst] -= amount
+            remaining -= gain * amount
+        if supply[src] == 0:
+            di += 1
+        if cap[dst] == 0:
+            ri += 1
+    return moves, remaining
+
+
+def margin(gaps, weights, bounds=None):
+    """Minimum total variation needed to tie under optional weight bounds."""
+    moves, remaining = _solve_transfers(gaps, weights, bounds=bounds, stop_at_zero=True)
+    if remaining > 0:
+        return None, []
     return sum(x[2] for x in moves), moves
 
 
-def audit(path):
+def min_achievable_gap(gaps, weights, bounds=None):
+    """Minimum weighted score gap achievable under optional weight bounds."""
+    _, remaining = _solve_transfers(gaps, weights, bounds=bounds, stop_at_zero=False)
+    return remaining
+
+
+def _to_fraction(value):
+    return value if isinstance(value, F) else F(str(value))
+
+
+def audit(path, min_ratio=None, max_ratio=None, locked=()):
     models, sizes, counts = read_counts(path)
+    min_r = None if min_ratio is None else _to_fraction(min_ratio)
+    max_r = None if max_ratio is None else _to_fraction(max_ratio)
+    if min_r is not None and not (0 <= min_r <= 1):
+        raise ValueError("min_ratio must be between 0 and 1")
+    if max_r is not None and max_r < 1:
+        raise ValueError("max_ratio must be >= 1")
+    locked_set = set(locked)
+    unknown = locked_set - set(sizes)
+    if unknown:
+        raise ValueError(f"Unknown locked group(s): {', '.join(sorted(unknown))}")
+
     total = sum(sizes.values())
     w = {g: F(n, total) for g, n in sizes.items()}
+    bounds = {
+        g: (w[g], w[g]) if g in locked_set else (
+            F(0) if min_r is None else max(F(0), min_r * w[g]),
+            F(1) if max_r is None else min(F(1), max_r * w[g]),
+        )
+        for g in sizes
+    }
     local = {g: {m: F(v, sizes[g]) for m, v in row.items()} for g, row in counts.items()}
     solved = {m: sum(row[m] for row in counts.values()) for m in models}
     base = {m: F(solved[m], total) for m in models}
@@ -88,12 +141,24 @@ def audit(path):
         if base[a] == base[b]:
             cost, moves, status = F(0), [], "already_tied"
         else:
-            cost, moves = margin(gaps, w)
-            status = "reversible" if min(gaps.values()) < 0 else (
-                "tie_only" if cost is not None else "dominant")
+            cost, moves = margin(gaps, w, bounds)
+            best_gap = min_achievable_gap(gaps, w, bounds)
+            if min(gaps.values()) > 0:
+                status = "dominant"
+            elif cost is None:
+                status = "infeasible"
+            elif best_gap < 0:
+                status = "reversible"
+            else:
+                status = "tie_only"
         margins.append((a,b,base[a]-base[b],cost,status,moves))
+    constraints = {
+        "min_ratio": None if min_r is None else float(min_r),
+        "max_ratio": None if max_r is None else float(max_r),
+        "locked": sorted(locked_set),
+    }
     return dict(models=order, sizes=sizes, local=local, scenarios=scenarios,
-                thresholds=thresholds, margins=margins)
+                thresholds=thresholds, margins=margins, constraints=constraints)
 
 
 def pct(value):
@@ -147,6 +212,12 @@ def main(argv=None):
     parser.add_argument("-o","--out",default="mix-report")
     parser.add_argument("--lang", choices=("zh", "en"), default="zh",
                         help="Initial report UI language (zh or en)")
+    parser.add_argument("--min-ratio", type=float, default=None,
+                        help="Lower weight multiplier per group (e.g. 0.5)")
+    parser.add_argument("--max-ratio", type=float, default=None,
+                        help="Upper weight multiplier per group (e.g. 2.0)")
+    parser.add_argument("--lock", action="append", default=[], dest="locked",
+                        help="Lock a group's weight at its original share (repeatable)")
     parser.add_argument("--open", dest="open_browser", action="store_true",
                         help="Open the generated index.html in the default browser")
     args = parser.parse_args(argv)
@@ -154,12 +225,22 @@ def main(argv=None):
         if args.csv.resolve() in [(Path(args.out)/f).resolve() for f in
                                   ("index.html","scores.csv","thresholds.csv","margins.csv")]:
             parser.error("Choose a different output folder to preserve your input")
-        r = audit(args.csv)
+        r = audit(args.csv, min_ratio=args.min_ratio, max_ratio=args.max_ratio, locked=args.locked)
         export(r, args.out, lang=args.lang)
     except (ValueError, OSError, csv.Error) as e:
         parser.error(str(e))
     report_path = (Path(args.out)/"index.html").resolve()
     print(f"{sum(r['sizes'].values())} tasks | {len(r['sizes'])} groups | {len(r['models'])} models")
+    c_info = r["constraints"]
+    c_parts = []
+    if c_info["min_ratio"] is not None:
+        c_parts.append(f"min_ratio={c_info['min_ratio']}")
+    if c_info["max_ratio"] is not None:
+        c_parts.append(f"max_ratio={c_info['max_ratio']}")
+    if c_info["locked"]:
+        c_parts.append(f"locked={','.join(c_info['locked'])}")
+    if c_parts:
+        print("Constraints:", ", ".join(c_parts))
     print("Equal-weight reversals:", len(r["scenarios"][1]["flips"]))
     reversible = [m for m in r["margins"] if m[4] == "reversible" and m[3] is not None]
     if reversible:

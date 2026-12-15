@@ -40,8 +40,13 @@ input[type=range]{width:100%;margin:14px 0 4px;accent-color:#007969}
 .panel{padding:14px;background:#eef7f5;border-radius:10px;margin:14px 0}
 .panel p{margin:0}
 .tiny{font-size:13px}
-.summary-box{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;background:#fff;border:1px solid #dde4e8;border-left:4px solid #007969;border-radius:10px;padding:12px 15px;margin:12px 0 18px;font-size:13.5px}
+.summary-box{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;background:#fff;border:1px solid #dde4e8;border-left:4px solid #007969;border-radius:10px;padding:12px 15px;margin:12px 0;font-size:13.5px}
 .summary-box p{margin:0;color:#15293a}
+.drop-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fafcfd;border:1.5px dashed #b9cad3;border-radius:11px;padding:10px 14px;margin:12px 0 18px;font-size:13px;transition:background .15s,border-color .15s}
+.drop-bar.drag-over{background:#eef7f5;border-color:#007969}
+.err-box{background:#fef1ec;border:1px solid #f4c8b8;color:#9b3512;border-radius:9px;padding:9px 13px;margin:10px 0;font-size:13px}
+.constraint-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #dde4e8;border-radius:13px;padding:13px 18px;margin:18px 0;font-size:13px}
+.constraint-bar label{display:inline-flex;align-items:center;gap:5px;color:#415566}
 #changes{max-height:165px;overflow:auto;overflow-wrap:anywhere}
 .pair{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
 .pair select{flex:1;min-width:min(190px,100%)}
@@ -49,11 +54,13 @@ input[type=range]{width:100%;margin:14px 0 4px;accent-color:#007969}
 .pill{display:inline-flex;align-items:center;gap:8px;background:#eef7f5;border:1px solid #cbe4de;color:#0f4f45;border-radius:999px;padding:4px 10px;font-size:12.5px;margin-top:10px}
 .badge{display:inline-block;padding:1px 6px;border-radius:999px;font-size:11.5px;background:#fef1ec;color:#bc4d26;border:1px solid #f6d4c8;margin-left:4px}
 .badge.ok{background:#eef7f5;color:#007565;border-color:#cbe4de}
+.badge.muted{background:#eef1f4;color:#526474;border-color:#d6dee4}
 details{margin-top:14px;border-top:1px solid #edf0f3;padding-top:12px}
 summary{cursor:pointer;font-size:13.5px;font-weight:600;color:#18384b;user-select:none}
 .multi-list{margin-top:10px;max-height:260px;overflow:auto;padding-right:4px}
 .multi-item{padding:6px 0;border-bottom:1px solid #f2f5f7}
 .multi-item input[type=range]{margin:4px 0 0}
+.lock-lbl{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#586b7b;cursor:pointer;user-select:none}
 .chart-wrap{margin-top:14px;border:1px solid #edf0f3;border-radius:10px;padding:10px 10px 6px;background:#fafcfd}
 .chart-wrap svg{width:100%;height:auto;display:block}
 #pairChart,#stabilitySvg{cursor:crosshair}
@@ -91,6 +98,8 @@ tbody tr.active-row{background:#eef7f5}
   <strong>Mix<span>Audit</span></strong>
   <div class="nav-right">
     <small id="summary"></small>
+    <button id="loadCsvBtn" class="sm" type="button"></button>
+    <input id="csvFileInput" type="file" accept=".csv,text/csv" hidden>
     <button id="printBtn" class="sm" type="button"></button>
     <button id="langBtn" class="sm" type="button"></button>
   </div>
@@ -101,6 +110,17 @@ tbody tr.active-row{background:#eef7f5}
   <p id="autoSummaryText"></p>
   <button id="copySummary" class="sm" type="button" style="flex-shrink:0"></button>
 </div>
+<div id="csvDropBar" class="drop-bar">
+  <div class="actions">
+    <span id="datasetBadge" class="badge ok"></span>
+    <span id="dropPrompt" class="tiny" style="color:#415566"></span>
+  </div>
+  <div class="actions">
+    <button id="pickCsvBtn" class="sm" type="button"></button>
+    <button id="resetSampleBtn" class="sm" type="button" hidden></button>
+  </div>
+</div>
+<div id="csvError" class="err-box" hidden></div>
 <div class="grid">
   <section>
     <div class="line">
@@ -165,6 +185,19 @@ tbody tr.active-row{background:#eef7f5}
   <div class="panel" id="answer"></div>
   <small id="pairFoot"></small>
 </section>
+<div id="constraintBar" class="constraint-bar">
+  <div class="actions">
+    <b id="constraintTitle"></b>
+    <span id="constraintBadge" class="badge ok"></span>
+  </div>
+  <div class="actions">
+    <label><span id="minRatioLbl"></span> <input id="cMinRatio" type="number" min="0" max="1" step="0.1" placeholder="0"></label>
+    <label><span id="maxRatioLbl"></span> <input id="cMaxRatio" type="number" min="1" step="0.1" placeholder="∞"></label>
+    <button id="presetNone" class="sm" type="button"></button>
+    <button id="presetHalfTwo" class="sm" type="button">0.5×–2×</button>
+    <button id="presetLockSmall" class="sm" type="button"></button>
+  </div>
+</div>
 <section>
   <div class="line">
     <div>
@@ -208,8 +241,10 @@ tbody tr.active-row{background:#eef7f5}
 </section>
 <section>
   <div class="line">
-    <h2 id="overviewH2"></h2>
-    <small id="overviewSub"></small>
+    <div>
+      <h2 id="overviewH2"></h2>
+      <small id="overviewSub"></small>
+    </div>
   </div>
   <div class="overview-grid">
     <div>
@@ -254,29 +289,36 @@ tbody tr.active-row{background:#eef7f5}
 <script>
 const data = JSON.parse(/*DATA*/);
 const $ = id => document.getElementById(id);
-const {models, sizes, local, scenarios, thresholds, margins} = data;
-const groups = Object.keys(sizes).sort((a, b) => sizes[b] - sizes[a]);
-const total = Object.values(sizes).reduce((a, b) => a + b, 0);
-const base = scenarios[0].scores;
-const origWeights = Object.fromEntries(groups.map(g => [g, sizes[g] / total]));
-const equalWeights = Object.fromEntries(groups.map(g => [g, 1 / groups.length]));
 const pct = x => (100 * x).toFixed(2) + '%';
 const eps = 1e-12;
 
+let models = [], sizes = {}, local = {}, scenarios = [], thresholds = [], margins = [];
+let unconstrainedMargins = [];
+let groups = [], total = 0, base = {}, origWeights = {}, equalWeights = {};
+
 let lang = data.lang === 'en' ? 'en' : 'zh';
-let weights = {...origWeights};
+let weights = {};
 let activePreview = '';
 let showAllFragile = false;
 let printMode = false;
 let stabFullRange = false;
 let stabInspectEps = null;
-const multiNodes = Object.create(null);
+let minRatio = null;
+let maxRatio = null;
+let lockedGroups = new Set();
+let activeSourceName = '';
+let isBuiltInDataset = true;
+let multiNodes = Object.create(null);
 
 const I18N = {
   zh: {
     htmlLang: 'zh-CN',
     docTitle: 'MixAudit · 排名敏感性报告',
     langBtn: 'EN / 中文',
+    loadCsv: '导入 CSV',
+    resetSample: '恢复内置示例',
+    builtInSample: '内置示例',
+    dropPrompt: '拖拽 CSV（group,tasks,model1,model2,...）到此处即可本地即时分析，无需上传服务器。',
     printBtnOn: '彩色视图',
     printBtnOff: '黑白打印',
     summary: (t, g, m) => `${t} 道任务  /  ${g} 个分组  /  ${m} 个模型`,
@@ -299,9 +341,16 @@ const I18N = {
     flipsHint: '只计两两胜负互换，排除原本并列或调整后打平。',
     flipItem: (b, a) => `${b} 反超 ${a}`,
     warning: list => `请留意以下小样本组（少于 10 题）：${list.map(g => `${g} (${sizes[g]})`).join('、')}`,
-    multiSummary: '全部组权重微调（多组联合）',
+    multiSummary: '全部组权重微调与锁定（多组联合）',
     multiEqual: '全部等权',
     multiReset: '恢复原始',
+    lockLabel: '锁定',
+    constraintTitle: '权重变化约束',
+    minRatioLbl: '下限倍率',
+    maxRatioLbl: '上限倍率',
+    presetNone: '无约束',
+    presetLockSmall: '锁定小样本 (<10)',
+    constraintUnconstrained: '无约束',
     pairH2: '两款模型，何时打平？',
     jumpTie: '跳到临界权重',
     previewMoves: '预览转移方案',
@@ -323,12 +372,17 @@ const I18N = {
     noTie: g => `${g} 的权重在 0% 和 100% 之间变化时，两者没有严格的胜负互换。`,
     alreadyTied: '原始得分已并列。',
     dominant: '一方在全部组内均领先，无法通过调权打平。',
-    minTv: (c, tieOnly) => `允许多组调权时，最少转移总权重的 ${(100 * c).toFixed(4)}% 可打平。${tieOnly ? '只能打平，不能反超。' : ''}`,
-    pairFoot: '单组临界点只改变所选组的权重。最小转移量允许任意组之间重新分配权重，按总变差距离计算。两项均从原始分布出发。',
+    infeasible: '在当前权重约束下，无法通过调权使两者打平。',
+    minTv: (c, tieOnly) => `在当前约束下，最少转移总权重的 ${(100 * c).toFixed(4)}% 可打平。${tieOnly ? '只能打平，不能反超。' : ''}`,
+    pairFoot: '单组临界点只改变所选组的权重。最小转移量允许在当前权重约束下于多组间重新分配权重，按总变差距离计算。',
     heatmapH2: '排名反转热力图',
-    heatmapSub: '任意两款模型打平所需的最小总权重转移量（%），点击单元格可联动上方曲线与说明。* 表示仅在边界打平。',
+    heatmapSub: '任意两款模型打平所需的最小总权重转移量（%），点击单元格可联动上方曲线与说明。* 表示仅在边界打平，⊘ 表示约束下不可达。',
     threshLabel: '分级阈值：',
-    hmLegend: (t1, t2, t3) => [`< ${t1}% 极易反转`, `${t1}–${t2}% 较易反转`, `${t2}–${t3}% 相对稳定`, `≥ ${t3}% 较稳定`, '∞ 绝对领先'],
+    hmLegend: (t1, t2, t3, hasInf) => {
+      const arr = [`< ${t1}% 极易反转`, `${t1}–${t2}% 较易反转`, `${t2}–${t3}% 相对稳定`, `≥ ${t3}% 较稳定`, '∞ 绝对领先'];
+      if (hasInf) arr.push('⊘ 约束下不可达');
+      return arr;
+    },
     stabilityH2: '排名稳定性曲线 V(ε)',
     stabilitySub: 'V(ε) = #{d_ij < ε 且可反转} / #{原始非并列模型对}，衡量扰动预算 ε 下的可反转比例（各模型对可对应不同调权方案，非同一次调权同时反转）。',
     stabRangeFull: '自动范围',
@@ -345,8 +399,8 @@ const I18N = {
     showAll: '展开全部',
     showTop: '只看前 10',
     fragileHeads: ['模型对 (A vs B)', '原始分差', '最小转移', '状态'],
-    statusMap: {reversible: '可反转', tie_only: '仅打平'},
-    noFragile: '所有模型对均存在绝对优势关系，无法通过调权打平。',
+    statusMap: {reversible: '可反转', tie_only: '仅打平', infeasible: '约束下不可达'},
+    noFragile: '当前条件下没有可通过调权打平的模型对。',
     latexH2: '论文表格导出（LaTeX）',
     latexSub: '自动转义模型与分组名，生成可直接用于论文的 booktabs 表格。',
     latexKinds: ['当前排名与敏感性', '最易反转模型对（Top 10）', '排名稳定性曲线 V(ε)'],
@@ -360,6 +414,10 @@ const I18N = {
     htmlLang: 'en',
     docTitle: 'MixAudit · Ranking Sensitivity Report',
     langBtn: '中文 / EN',
+    loadCsv: 'Load CSV',
+    resetSample: 'Reset sample',
+    builtInSample: 'Built-in sample',
+    dropPrompt: 'Drop any CSV (group,tasks,model1,model2,...) here to analyze locally in your browser.',
     printBtnOn: 'Color view',
     printBtnOff: 'Print B&W',
     summary: (t, g, m) => `${t} tasks  /  ${g} groups  /  ${m} models`,
@@ -382,9 +440,16 @@ const I18N = {
     flipsHint: 'Counts strict pairwise order reversals only (excludes initial or final ties).',
     flipItem: (b, a) => `${b} overtakes ${a}`,
     warning: list => `Small-sample groups (< 10 tasks): ${list.map(g => `${g} (${sizes[g]})`).join(', ')}`,
-    multiSummary: 'All group weights (multi-group)',
+    multiSummary: 'All group weights & locks (multi-group)',
     multiEqual: 'Equalize all',
     multiReset: 'Reset all',
+    lockLabel: 'Lock',
+    constraintTitle: 'Weight Constraints',
+    minRatioLbl: 'Min ratio',
+    maxRatioLbl: 'Max ratio',
+    presetNone: 'Unconstrained',
+    presetLockSmall: 'Lock <10 tasks',
+    constraintUnconstrained: 'Unconstrained',
     pairH2: 'When do two models tie?',
     jumpTie: 'Jump to tie weight',
     previewMoves: 'Preview transfer',
@@ -406,12 +471,17 @@ const I18N = {
     noTie: g => `No strict reversal occurs as ${g} weight varies between 0% and 100%.`,
     alreadyTied: 'Already tied under original task weights.',
     dominant: 'One model leads in every group; no reweighting can produce a tie.',
-    minTv: (c, tieOnly) => `Across all groups, moving ${(100 * c).toFixed(4)}% of total weight reaches a tie.${tieOnly ? ' Tie on boundary only (no strict reversal).' : ''}`,
-    pairFoot: 'Single-group threshold varies only the selected group. Min TV allows redistributing mass across any groups (total variation distance from original mix).',
+    infeasible: 'Cannot reach a tie under the active weight constraints.',
+    minTv: (c, tieOnly) => `Under active bounds, moving ${(100 * c).toFixed(4)}% of total weight reaches a tie.${tieOnly ? ' Tie on boundary only (no strict reversal).' : ''}`,
+    pairFoot: 'Single-group threshold varies only the selected group. Min TV redistributes mass across groups within active bounds (total variation distance from original mix).',
     heatmapH2: 'Ranking Reversal Heatmap',
-    heatmapSub: 'Minimum total variation mass (%) to tie each pair. Click any cell to inspect that pair above. * denotes boundary tie only.',
+    heatmapSub: 'Minimum total variation mass (%) to tie each pair. Click any cell to inspect that pair above. * denotes boundary tie only; ⊘ denotes infeasible under constraints.',
     threshLabel: 'Cutoffs:',
-    hmLegend: (t1, t2, t3) => [`< ${t1}% very fragile`, `${t1}–${t2}% fragile`, `${t2}–${t3}% moderate`, `≥ ${t3}% stable`, '∞ dominant'],
+    hmLegend: (t1, t2, t3, hasInf) => {
+      const arr = [`< ${t1}% very fragile`, `${t1}–${t2}% fragile`, `${t2}–${t3}% moderate`, `≥ ${t3}% stable`, '∞ dominant'];
+      if (hasInf) arr.push('⊘ infeasible');
+      return arr;
+    },
     stabilityH2: 'Rank Stability Curve V(ε)',
     stabilitySub: 'V(ε) = #{d_ij < ε, reversible} / #{non-tied pairs}, measuring the fraction of pairs reversible under mass budget ε (pairs may use different weight shifts, not necessarily simultaneous).',
     stabRangeFull: 'Auto range',
@@ -428,8 +498,8 @@ const I18N = {
     showAll: 'Show all',
     showTop: 'Top 10',
     fragileHeads: ['Pair (A vs B)', 'Gap (pp)', 'Min TV', 'Status'],
-    statusMap: {reversible: 'Reversible', tie_only: 'Tie only'},
-    noFragile: 'Every model pair has strict dominance across all groups.',
+    statusMap: {reversible: 'Reversible', tie_only: 'Tie only', infeasible: 'Infeasible'},
+    noFragile: 'No pair can reach a tie under the active constraints.',
     latexH2: 'Paper Export (LaTeX)',
     latexSub: 'Escapes group and model names automatically into ready-to-paste booktabs tables.',
     latexKinds: ['Current Ranking & Sensitivity', 'Most Fragile Pairs (Top 10)', 'Stability Curve V(ε)'],
@@ -453,6 +523,271 @@ function svgEl(tag, attrs = {}) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   return el;
+}
+
+function parseCsv(text) {
+  const src = String(text).replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  if (inQuotes) throw new Error('Unclosed quote in CSV');
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function solveTransfers(gaps, wMap, bounds, stopAtZero = true) {
+  const supply = {};
+  const cap = {};
+  for (const g of groups) {
+    const [lo, hi] = bounds ? bounds[g] : [0, 1];
+    supply[g] = Math.max(0, wMap[g] - lo);
+    cap[g] = Math.max(0, hi - wMap[g]);
+  }
+  const donors = groups.filter(g => supply[g] > eps).sort((a, b) => gaps[b] - gaps[a]);
+  const receivers = groups.filter(g => cap[g] > eps).sort((a, b) => gaps[a] - gaps[b]);
+  let remaining = groups.reduce((acc, g) => acc + wMap[g] * gaps[g], 0);
+  const moves = [];
+  let di = 0, ri = 0;
+  while (di < donors.length && ri < receivers.length) {
+    if (stopAtZero && remaining <= eps) break;
+    const src = donors[di], dst = receivers[ri];
+    const gain = gaps[src] - gaps[dst];
+    if (gain <= eps) break;
+    const avail = Math.min(supply[src], cap[dst]);
+    const amount = stopAtZero ? Math.min(avail, remaining / gain) : avail;
+    if (amount > eps) {
+      moves.push([src, dst, amount]);
+      supply[src] -= amount;
+      cap[dst] -= amount;
+      remaining -= gain * amount;
+    }
+    if (supply[src] <= eps) di++;
+    if (cap[dst] <= eps) ri++;
+  }
+  return {moves, remaining};
+}
+
+function computeConstrainedMargin(gaps, wMap, bounds) {
+  const {moves, remaining} = solveTransfers(gaps, wMap, bounds, true);
+  if (remaining > 1e-9) return {cost: null, moves: []};
+  const cost = moves.reduce((acc, x) => acc + x[2], 0);
+  return {cost, moves};
+}
+
+function computeMinAchievableGap(gaps, wMap, bounds) {
+  return solveTransfers(gaps, wMap, bounds, false).remaining;
+}
+
+function activeBoundsMap() {
+  const b = {};
+  for (const g of groups) {
+    const w = origWeights[g];
+    if (lockedGroups.has(g)) {
+      b[g] = [w, w];
+    } else {
+      const lo = minRatio === null ? 0 : Math.max(0, minRatio * w);
+      const hi = maxRatio === null ? 1 : Math.min(1, maxRatio * w);
+      b[g] = [lo, hi];
+    }
+  }
+  return b;
+}
+
+function hasActiveConstraints() {
+  return minRatio !== null || maxRatio !== null || lockedGroups.size > 0;
+}
+
+function recomputeMargins() {
+  if (!hasActiveConstraints() && unconstrainedMargins.length) {
+    margins = unconstrainedMargins;
+    return;
+  }
+  const bounds = activeBoundsMap();
+  const next = [];
+  for (let i = 0; i < models.length; i++) {
+    for (let j = i + 1; j < models.length; j++) {
+      const a = models[i], b = models[j];
+      const gap = base[a] - base[b];
+      if (Math.abs(gap) <= eps) {
+        next.push([a, b, 0, 0, 'already_tied', []]);
+        continue;
+      }
+      const gaps = {};
+      let minG = Infinity;
+      for (const g of groups) {
+        const d = local[g][a] - local[g][b];
+        gaps[g] = d;
+        if (d < minG) minG = d;
+      }
+      const {cost, moves} = computeConstrainedMargin(gaps, origWeights, bounds);
+      const bestGap = computeMinAchievableGap(gaps, origWeights, bounds);
+      let status;
+      if (minG > eps) status = 'dominant';
+      else if (cost === null) status = 'infeasible';
+      else if (bestGap < -1e-9) status = 'reversible';
+      else status = 'tie_only';
+      next.push([a, b, gap, cost, status, moves]);
+    }
+  }
+  margins = next;
+}
+
+function auditFromCsvText(text) {
+  const rows = parseCsv(text);
+  if (!rows.length) throw new Error('Empty CSV file');
+  const header = rows[0].map(s => s.trim());
+  if (header.length < 4 || header[1] !== 'tasks') {
+    throw new Error('Expected header: group,tasks,model1,model2,...');
+  }
+  if (header.some(h => !h) || new Set(header).size !== header.length) {
+    throw new Error('Column names must be unique and nonempty');
+  }
+  const rawModels = header.slice(2);
+  const rawSizes = {};
+  const counts = {};
+  for (let idx = 1; idx < rows.length; idx++) {
+    const row = rows[idx];
+    if (!row.length || !row.some(c => c.trim() !== '')) continue;
+    const g = row[0].trim();
+    if (!g || Object.prototype.hasOwnProperty.call(rawSizes, g) || row.length !== header.length) {
+      throw new Error(`Row ${idx + 1}: missing/duplicate group or wrong column count`);
+    }
+    const nums = row.slice(1).map(c => {
+      const s = c.trim();
+      if (!/^-?\d+$/.test(s)) throw new Error(`Row ${idx + 1}: expected integer counts, no missing values`);
+      return Number(s);
+    });
+    const n = nums[0];
+    const sc = nums.slice(1);
+    if (n <= 0 || sc.some(x => x < 0 || x > n)) {
+      throw new Error(`Row ${idx + 1}: require tasks > 0 and 0 <= solved <= tasks`);
+    }
+    rawSizes[g] = n;
+    counts[g] = Object.fromEntries(rawModels.map((m, mi) => [m, sc[mi]]));
+  }
+  const gNames = Object.keys(rawSizes);
+  if (gNames.length < 2) throw new Error('At least two groups required');
+
+  const tot = gNames.reduce((acc, g) => acc + rawSizes[g], 0);
+  const wOrig = Object.fromEntries(gNames.map(g => [g, rawSizes[g] / tot]));
+  const loc = Object.fromEntries(gNames.map(g => [
+    g,
+    Object.fromEntries(rawModels.map(m => [m, counts[g][m] / rawSizes[g]]))
+  ]));
+  const solved = Object.fromEntries(rawModels.map(m => [
+    m,
+    gNames.reduce((acc, g) => acc + counts[g][m], 0)
+  ]));
+  const baseScores = Object.fromEntries(rawModels.map(m => [m, solved[m] / tot]));
+  const order = [...rawModels].sort((a, b) =>
+    Math.abs(baseScores[b] - baseScores[a]) > eps ? baseScores[b] - baseScores[a] : rawModels.indexOf(a) - rawModels.indexOf(b)
+  );
+  const pairs = [];
+  for (let i = 0; i < order.length; i++) {
+    for (let j = i + 1; j < order.length; j++) pairs.push([order[i], order[j]]);
+  }
+  const eq = Object.fromEntries(rawModels.map(m => [
+    m,
+    gNames.reduce((acc, g) => acc + loc[g][m], 0) / gNames.length
+  ]));
+
+  const scList = [];
+  const addScenario = (name, scMap) => {
+    const flips = pairs.filter(([a, b]) => baseScores[a] - baseScores[b] > eps && scMap[b] - scMap[a] > eps);
+    scList.push({name, scores: scMap, flips});
+  };
+  addScenario('task_weighted', baseScores);
+  addScenario('equal_groups', eq);
+
+  const thrList = [];
+  for (const g of gNames) {
+    const n = rawSizes[g];
+    const other = Object.fromEntries(rawModels.map(m => [m, (solved[m] - counts[g][m]) / (tot - n)]));
+    addScenario('omit:' + g, other);
+    for (const [a, b] of pairs) {
+      const x = loc[g][a] - loc[g][b];
+      const y = other[a] - other[b];
+      if (x * y < -eps) {
+        const [below, above] = y > 0 ? [a, b] : [b, a];
+        thrList.push([g, wOrig[g], y / (y - x), below, above]);
+      }
+    }
+  }
+
+  // Compute unconstrained margins with two-pointer solver
+  const mList = [];
+  for (const [a, b] of pairs) {
+    const gap = baseScores[a] - baseScores[b];
+    if (Math.abs(gap) <= eps) {
+      mList.push([a, b, 0, 0, 'already_tied', []]);
+      continue;
+    }
+    const gaps = {};
+    let minG = Infinity;
+    for (const g of gNames) {
+      const d = loc[g][a] - loc[g][b];
+      gaps[g] = d;
+      if (d < minG) minG = d;
+    }
+    // Temporarily run unconstrained transfer over gNames
+    const donors = gNames.filter(g => wOrig[g] > eps).sort((x, y) => gaps[y] - gaps[x]);
+    const receivers = gNames.filter(g => 1 - wOrig[g] > eps).sort((x, y) => gaps[x] - gaps[y]);
+    let rem = gap;
+    const moves = [];
+    const sup = {...wOrig};
+    const cp = Object.fromEntries(gNames.map(g => [g, 1 - wOrig[g]]));
+    let di = 0, ri = 0;
+    while (di < donors.length && ri < receivers.length && rem > eps) {
+      const src = donors[di], dst = receivers[ri];
+      const gain = gaps[src] - gaps[dst];
+      if (gain <= eps) break;
+      const amt = Math.min(sup[src], cp[dst], rem / gain);
+      if (amt > eps) {
+        moves.push([src, dst, amt]);
+        sup[src] -= amt;
+        cp[dst] -= amt;
+        rem -= gain * amt;
+      }
+      if (sup[src] <= eps) di++;
+      if (cp[dst] <= eps) ri++;
+    }
+    const cost = rem > 1e-9 ? null : moves.reduce((acc, x) => acc + x[2], 0);
+    const status = minG < -eps ? 'reversible' : (cost !== null ? 'tie_only' : 'dominant');
+    mList.push([a, b, gap, cost, status, moves]);
+  }
+  return {models: order, sizes: rawSizes, local: loc, scenarios: scList, thresholds: thrList, margins: mList};
 }
 
 function computeSingleWeights(g, w) {
@@ -533,6 +868,15 @@ function stabilityMetrics(epsArr = [0.01, 0.05, 0.10, 0.20]) {
   return {totalNonTied: denom, revCosts, points: epsArr.map(at), at};
 }
 
+function formatConstraintTag() {
+  const t = I18N[lang];
+  const parts = [];
+  if (minRatio !== null) parts.push(`${minRatio}× min`);
+  if (maxRatio !== null) parts.push(`${maxRatio}× max`);
+  if (lockedGroups.size > 0) parts.push(lang === 'zh' ? `锁定 ${lockedGroups.size} 组` : `${lockedGroups.size} locked`);
+  return parts.length ? parts.join(' · ') : t.constraintUnconstrained;
+}
+
 function buildAutoSummary() {
   const topGroup = groups[0];
   const eqFlips = scenarios[1].flips.length;
@@ -541,23 +885,32 @@ function buildAutoSummary() {
   const maxOmitGroup = maxOmit.name.replace(/^omit:/, '');
   const rev = margins.filter(m => m[4] === 'reversible' && m[3] !== null).sort((x, y) => x[3] - y[3]);
   const tieOnly = margins.filter(m => m[4] === 'tie_only' && m[3] !== null).sort((x, y) => x[3] - y[3]);
+  const infeasible = margins.filter(m => m[4] === 'infeasible');
   const dominant = margins.filter(m => m[4] === 'dominant');
   const alreadyTied = margins.filter(m => m[4] === 'already_tied');
   const stab = stabilityMetrics([0.05, 0.10]);
   const v5 = stab.points[0], v10 = stab.points[1];
+  const cNoteZh = hasActiveConstraints() ? `（当前约束：${formatConstraintTag()}）` : '';
+  const cNoteEn = hasActiveConstraints() ? ` (under constraints: ${formatConstraintTag()})` : '';
   if (lang === 'zh') {
     const basePart = `在 ${models.length} 个模型与 ${total} 道任务（${groups.length} 个分组）中，最大分组 ${topGroup} 占比 ${(100 * origWeights[topGroup]).toFixed(1)}%。将各组设为等权后共有 ${eqFlips} 对模型发生严格排名反转` +
       (maxOmit.flips.length > 0 ? `；单组移除影响最大的是 ${maxOmitGroup}（${maxOmit.flips.length} 对反转）` : '') + '。';
     let fragilePart;
     if (rev.length > 0) {
-      fragilePart = `最敏感的可反转模型对为 ${rev[0][0]} 与 ${rev[0][1]}，仅需转移约 ${(100 * rev[0][3]).toFixed(4)}% 的总权重即可打平；在 5% / 10% 总权重扰动预算下，分别有 ${(100 * v5.ratio).toFixed(1)}%（${v5.reversible}/${stab.totalNonTied}）与 ${(100 * v10.ratio).toFixed(1)}%（${v10.reversible}/${stab.totalNonTied}）的原始非并列模型对存在反转可能（各对可对应不同调权方案）。`;
+      const infTxt = infeasible.length > 0 ? `；另有 ${infeasible.length} 对在当前约束下无法打平` : '';
+      fragilePart = `最敏感的可反转模型对为 ${rev[0][0]} 与 ${rev[0][1]}，仅需转移约 ${(100 * rev[0][3]).toFixed(4)}% 的总权重即可打平${cNoteZh}；在 5% / 10% 总权重扰动预算下，分别有 ${(100 * v5.ratio).toFixed(1)}%（${v5.reversible}/${stab.totalNonTied}）与 ${(100 * v10.ratio).toFixed(1)}%（${v10.reversible}/${stab.totalNonTied}）的原始非并列模型对存在反转可能（各对可对应不同调权方案）${infTxt}。`;
     } else if (tieOnly.length > 0) {
       const domTxt = dominant.length > 0 ? `，另有 ${dominant.length} 对始终严格领先` : '';
+      const infTxt = infeasible.length > 0 ? `、${infeasible.length} 对在当前约束下不可达` : '';
       const tiedTxt = alreadyTied.length > 0 ? `、${alreadyTied.length} 对原始并列` : '';
-      fragilePart = `不存在可严格反转的模型对；有 ${tieOnly.length} 对仅可在边界打平但无法反超（最小转移量为 ${tieOnly[0][0]} vs ${tieOnly[0][1]} 的 ${(100 * tieOnly[0][3]).toFixed(4)}%）${domTxt}${tiedTxt}。`;
-    } else if (dominant.length > 0) {
+      fragilePart = `不存在可严格反转的模型对${cNoteZh}；有 ${tieOnly.length} 对仅可在边界打平但无法反超（最小转移量为 ${tieOnly[0][0]} vs ${tieOnly[0][1]} 的 ${(100 * tieOnly[0][3]).toFixed(4)}%）${domTxt}${infTxt}${tiedTxt}。`;
+    } else if (infeasible.length > 0 || dominant.length > 0) {
       const tiedTxt = alreadyTied.length > 0 ? `（另有 ${alreadyTied.length} 对原始成绩并列）` : '';
-      fragilePart = `全部 ${dominant.length} 对非并列模型对在所有分组中均保持一致领先关系，无法通过调权打平或反转${tiedTxt}。`;
+      if (infeasible.length > 0) {
+        fragilePart = `在当前权重约束（${formatConstraintTag()}）下，不存在可反转或可打平的非并列模型对（${infeasible.length} 对约束下不可达，${dominant.length} 对始终严格领先）${tiedTxt}。`;
+      } else {
+        fragilePart = `全部 ${dominant.length} 对非并列模型对在所有分组中均保持一致领先关系，无法通过调权打平或反转${tiedTxt}。`;
+      }
     } else {
       fragilePart = `全部 ${alreadyTied.length} 对模型原始成绩均已并列。`;
     }
@@ -567,14 +920,20 @@ function buildAutoSummary() {
     (maxOmit.flips.length > 0 ? `, and omitting ${maxOmitGroup} causes the most single-group reversals (${maxOmit.flips.length})` : '') + '. ';
   let fragilePart;
   if (rev.length > 0) {
-    fragilePart = `The most fragile reversible pair is ${rev[0][0]} vs ${rev[0][1]} (${(100 * rev[0][3]).toFixed(4)}% min TV). Under 5% and 10% weight-shift budgets, V(5%) = ${(100 * v5.ratio).toFixed(1)}% (${v5.reversible}/${stab.totalNonTied}) and V(10%) = ${(100 * v10.ratio).toFixed(1)}% (${v10.reversible}/${stab.totalNonTied}) of non-tied pairs are individually reversible (not necessarily simultaneously).`;
+    const infTxt = infeasible.length > 0 ? ` (${infeasible.length} pair${infeasible.length === 1 ? ' is' : 's are'} infeasible under bounds)` : '';
+    fragilePart = `The most fragile reversible pair is ${rev[0][0]} vs ${rev[0][1]} (${(100 * rev[0][3]).toFixed(4)}% min TV)${cNoteEn}. Under 5% and 10% weight-shift budgets, V(5%) = ${(100 * v5.ratio).toFixed(1)}% (${v5.reversible}/${stab.totalNonTied}) and V(10%) = ${(100 * v10.ratio).toFixed(1)}% (${v10.reversible}/${stab.totalNonTied}) of non-tied pairs are individually reversible (not necessarily simultaneously)${infTxt}.`;
   } else if (tieOnly.length > 0) {
     const domTxt = dominant.length > 0 ? `, ${dominant.length} strictly dominant` : '';
+    const infTxt = infeasible.length > 0 ? `, ${infeasible.length} infeasible` : '';
     const tiedTxt = alreadyTied.length > 0 ? `, and ${alreadyTied.length} originally tied` : '';
-    fragilePart = `No pair is strictly reversible; ${tieOnly.length} pair${tieOnly.length === 1 ? ' can' : 's can'} only tie on the boundary without overtaking (smallest min TV: ${tieOnly[0][0]} vs ${tieOnly[0][1]} at ${(100 * tieOnly[0][3]).toFixed(4)}%)${domTxt}${tiedTxt}.`;
-  } else if (dominant.length > 0) {
+    fragilePart = `No pair is strictly reversible${cNoteEn}; ${tieOnly.length} pair${tieOnly.length === 1 ? ' can' : 's can'} only tie on the boundary without overtaking (smallest min TV: ${tieOnly[0][0]} vs ${tieOnly[0][1]} at ${(100 * tieOnly[0][3]).toFixed(4)}%)${domTxt}${infTxt}${tiedTxt}.`;
+  } else if (infeasible.length > 0 || dominant.length > 0) {
     const tiedTxt = alreadyTied.length > 0 ? ` (${alreadyTied.length} originally tied)` : '';
-    fragilePart = `All ${dominant.length} non-tied pair${dominant.length === 1 ? ' exhibits' : 's exhibit'} strict dominance across all groups and cannot tie or reverse${tiedTxt}.`;
+    if (infeasible.length > 0) {
+      fragilePart = `Under active bounds (${formatConstraintTag()}), no non-tied pair can tie or reverse (${infeasible.length} infeasible, ${dominant.length} strictly dominant)${tiedTxt}.`;
+    } else {
+      fragilePart = `All ${dominant.length} non-tied pair${dominant.length === 1 ? ' exhibits' : 's exhibit'} strict dominance across all groups and cannot tie or reverse${tiedTxt}.`;
+    }
   } else {
     fragilePart = `All ${alreadyTied.length} model pair${alreadyTied.length === 1 ? ' is' : 's are'} already tied under original task weights.`;
   }
@@ -700,6 +1059,12 @@ function applyLabels() {
   document.documentElement.lang = t.htmlLang;
   document.title = t.docTitle;
   $('langBtn').textContent = t.langBtn;
+  $('loadCsvBtn').textContent = t.loadCsv;
+  $('pickCsvBtn').textContent = t.loadCsv;
+  $('resetSampleBtn').textContent = t.resetSample;
+  $('resetSampleBtn').hidden = isBuiltInDataset;
+  $('datasetBadge').textContent = isBuiltInDataset ? t.builtInSample : activeSourceName;
+  $('dropPrompt').textContent = t.dropPrompt;
   $('printBtn').textContent = printMode ? t.printBtnOn : t.printBtnOff;
   $('printBtn').classList.toggle('active-btn', printMode);
   $('summary').textContent = t.summary(total, groups.length, models.length);
@@ -721,6 +1086,13 @@ function applyLabels() {
   $('multiSummary').textContent = t.multiSummary;
   $('multiEqual').textContent = t.multiEqual;
   $('multiReset').textContent = t.multiReset;
+  $('constraintTitle').textContent = t.constraintTitle;
+  $('minRatioLbl').textContent = t.minRatioLbl;
+  $('maxRatioLbl').textContent = t.maxRatioLbl;
+  $('presetNone').textContent = t.presetNone;
+  $('presetLockSmall').textContent = t.presetLockSmall;
+  $('constraintBadge').textContent = formatConstraintTag();
+  $('constraintBadge').className = hasActiveConstraints() ? 'badge' : 'badge ok';
   $('pairH2').textContent = t.pairH2;
   $('jumpTie').textContent = t.jumpTie;
   $('previewMoves').textContent = t.previewMoves;
@@ -756,7 +1128,7 @@ function applyLabels() {
   t.latexKinds.forEach(lbl => $('latexKind').add(new Option(lbl, lbl)));
   $('latexKind').selectedIndex = prevLatex;
 
-  const prevGroup = $('group').value || groups[0];
+  const prevGroup = $('group').value && groups.includes($('group').value) ? $('group').value : groups[0];
   $('group').replaceChildren();
   for (const g of groups) $('group').add(new Option(t.groupOpt(g), g));
   $('group').value = prevGroup;
@@ -771,9 +1143,14 @@ function applyLabels() {
   const fHead = $('fragileTblHead');
   fHead.replaceChildren();
   t.fragileHeads.forEach((h, i) => add(fHead, h, i === 1 || i === 2 ? 'num' : '', 'th'));
+
+  for (const g of groups) {
+    if (multiNodes[g]) multiNodes[g].lockSpan.textContent = t.lockLabel;
+  }
 }
 
 function populateModels() {
+  for (const id of ['a', 'b']) $(id).replaceChildren();
   for (const m of models) {
     for (const id of ['a', 'b']) $(id).add(new Option(m, m));
   }
@@ -787,17 +1164,32 @@ function populateModels() {
 function initMultiSliders() {
   const list = $('multiList');
   list.replaceChildren();
+  multiNodes = Object.create(null);
   for (const g of groups) {
     const item = add(list, '', 'multi-item');
     const row = add(item, '', 'line');
     add(row, `${g} (${sizes[g]})`, 'tiny', 'span');
-    const pctEl = add(row, pct(weights[g]), 'tiny', 'span');
+    const right = add(row, '', 'actions');
+    const lockLbl = add(right, '', 'lock-lbl', 'label');
+    const lockCb = document.createElement('input');
+    lockCb.type = 'checkbox';
+    lockCb.checked = lockedGroups.has(g);
+    lockCb.onchange = () => {
+      if (lockCb.checked) lockedGroups.add(g);
+      else lockedGroups.delete(g);
+      onConstraintsChanged();
+    };
+    const lockSpan = add(lockLbl, I18N[lang].lockLabel, '', 'span');
+    lockLbl.insertBefore(lockCb, lockSpan);
+    const pctEl = add(right, pct(weights[g]), 'tiny', 'span');
+
     const inp = document.createElement('input');
     inp.type = 'range';
     inp.min = '0';
     inp.max = '100';
     inp.step = '0.01';
     inp.value = (weights[g] * 100).toFixed(2);
+    inp.disabled = lockedGroups.has(g);
     inp.setAttribute('aria-label', g);
     inp.oninput = () => {
       activePreview = '';
@@ -817,7 +1209,7 @@ function initMultiSliders() {
       render(false, g);
     };
     item.append(inp);
-    multiNodes[g] = {inp, pctEl};
+    multiNodes[g] = {inp, pctEl, lockCb, lockSpan};
   }
 }
 
@@ -826,6 +1218,8 @@ function syncMultiSliders(skipGroup = null) {
     const node = multiNodes[g];
     if (!node) continue;
     node.pctEl.textContent = pct(weights[g]);
+    node.lockCb.checked = lockedGroups.has(g);
+    node.inp.disabled = lockedGroups.has(g);
     if (g !== skipGroup) {
       node.inp.value = (weights[g] * 100).toFixed(2);
     }
@@ -977,7 +1371,9 @@ function pair() {
     ? t.alreadyTied
     : status === 'dominant'
       ? t.dominant
-      : t.minTv(c, status === 'tie_only'));
+      : status === 'infeasible'
+        ? t.infeasible
+        : t.minTv(c, status === 'tie_only'));
   for (const [from, to, x] of moves) {
     add(out, `${from} → ${to}　${(100 * x).toFixed(4)}%`, 'tiny');
   }
@@ -1028,6 +1424,9 @@ function heatmapStyle(costPct, status) {
   if (status === 'dominant') {
     return printMode ? {fill: '#f7f7f7', text: '#666666'} : {fill: '#f2f5f7', text: '#6b7c8a'};
   }
+  if (status === 'infeasible') {
+    return printMode ? {fill: '#ececec', text: '#444444'} : {fill: '#eaedf1', text: '#556677'};
+  }
   const v = status === 'already_tied' ? 0 : costPct;
   if (printMode) {
     if (v < t1) return {fill: '#333333', text: '#ffffff'};
@@ -1044,6 +1443,7 @@ function heatmapStyle(costPct, status) {
 function renderHeatmap() {
   const t = I18N[lang];
   const [t1, t2, t3] = getHeatmapCutoffs();
+  const hasInf = margins.some(m => m[4] === 'infeasible');
   const leg = $('heatmapLegend');
   leg.replaceChildren();
   const swatches = [
@@ -1051,9 +1451,10 @@ function renderHeatmap() {
     heatmapStyle((t1 + t2) / 2, 'reversible'),
     heatmapStyle((t2 + t3) / 2, 'reversible'),
     heatmapStyle(t3 + 1, 'reversible'),
-    heatmapStyle(null, 'dominant')
+    heatmapStyle(null, 'dominant'),
+    heatmapStyle(null, 'infeasible')
   ];
-  t.hmLegend(t1, t2, t3).forEach((lbl, i) => {
+  t.hmLegend(t1, t2, t3, hasInf || hasActiveConstraints()).forEach((lbl, i) => {
     const item = add(leg, '', '');
     const sw = add(item, '', 'swatch', 'span');
     sw.style.background = swatches[i].fill;
@@ -1120,7 +1521,7 @@ function renderHeatmap() {
       });
       gCell.append(rect);
 
-      let txt = '∞';
+      let txt = status === 'infeasible' ? '⊘' : '∞';
       if (status === 'already_tied') txt = '0%';
       else if (costPct !== null) {
         txt = (costPct < 1 ? costPct.toFixed(2) : costPct.toFixed(1)) + '%';
@@ -1134,7 +1535,8 @@ function renderHeatmap() {
       gCell.append(tx);
 
       const title = svgEl('title');
-      title.textContent = `${row[0]} vs ${row[1]} | gap: ${(100 * gap).toFixed(2)} pp | min TV: ${costPct === null ? '∞' : costPct.toFixed(4) + '%'} (${status})`;
+      const tvDesc = status === 'infeasible' ? 'infeasible' : costPct === null ? '∞' : costPct.toFixed(4) + '%';
+      title.textContent = `${row[0]} vs ${row[1]} | gap: ${(100 * gap).toFixed(2)} pp | min TV: ${tvDesc} (${status})`;
       gCell.append(title);
 
       gCell.onclick = () => {
@@ -1196,7 +1598,6 @@ function renderStabilityCurve() {
     svg.append(lbl);
   }
 
-  // Build step path for V(ε): jump occurs at ε > d_ij (since d_ij < ε)
   const pts = [[X(0), Y(0)]];
   let count = 0;
   const denom = stab.totalNonTied || 1;
@@ -1363,6 +1764,76 @@ function render(fromSlider = false, skipMultiGroup = null) {
   renderLatex();
 }
 
+function onConstraintsChanged() {
+  const rawMin = $('cMinRatio').value.trim();
+  const rawMax = $('cMaxRatio').value.trim();
+  minRatio = rawMin === '' ? null : Math.min(1, Math.max(0, Number(rawMin)));
+  maxRatio = rawMax === '' ? null : Math.max(1, Number(rawMax));
+  if (rawMin !== '' && !Number.isFinite(minRatio)) minRatio = null;
+  if (rawMax !== '' && !Number.isFinite(maxRatio)) maxRatio = null;
+  recomputeMargins();
+  $('autoSummaryText').textContent = buildAutoSummary();
+  $('constraintBadge').textContent = formatConstraintTag();
+  $('constraintBadge').className = hasActiveConstraints() ? 'badge' : 'badge ok';
+  render(false);
+}
+
+function loadDataset(dataset, sourceName, builtIn = false) {
+  models = dataset.models;
+  sizes = dataset.sizes;
+  local = dataset.local;
+  scenarios = dataset.scenarios;
+  thresholds = dataset.thresholds;
+  margins = dataset.margins;
+  groups = Object.keys(sizes).sort((a, b) => sizes[b] - sizes[a]);
+  total = Object.values(sizes).reduce((a, b) => a + b, 0);
+  base = scenarios[0].scores;
+  origWeights = Object.fromEntries(groups.map(g => [g, sizes[g] / total]));
+  equalWeights = Object.fromEntries(groups.map(g => [g, 1 / groups.length]));
+
+  const c = dataset.constraints || {};
+  minRatio = c.min_ratio !== undefined && c.min_ratio !== null ? c.min_ratio : null;
+  maxRatio = c.max_ratio !== undefined && c.max_ratio !== null ? c.max_ratio : null;
+  lockedGroups = new Set(Array.isArray(c.locked) ? c.locked : []);
+  unconstrainedMargins = !hasActiveConstraints() ? margins : [];
+
+  $('cMinRatio').value = minRatio === null ? '' : String(minRatio);
+  $('cMaxRatio').value = maxRatio === null ? '' : String(maxRatio);
+
+  weights = {...origWeights};
+  activePreview = '';
+  stabInspectEps = null;
+  showAllFragile = false;
+  activeSourceName = sourceName;
+  isBuiltInDataset = builtIn;
+  $('csvError').hidden = true;
+
+  populateModels();
+  initMultiSliders();
+  applyLabels();
+  $('mode').selectedIndex = 0;
+  if (hasActiveConstraints() && unconstrainedMargins.length === 0) {
+    // Keep exact Python-computed margins when initialized with CLI constraints
+    $('autoSummaryText').textContent = buildAutoSummary();
+  }
+  render(false);
+}
+
+function handleCsvFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = auditFromCsvText(String(reader.result));
+      loadDataset(parsed, file.name || 'custom.csv', false);
+    } catch (err) {
+      $('csvError').textContent = String(err && err.message ? err.message : err);
+      $('csvError').hidden = false;
+    }
+  };
+  reader.readAsText(file, 'utf-8');
+}
+
 function downloadCurrentCsv() {
   const t = I18N[lang];
   const s = scoresFromWeights(weights);
@@ -1396,10 +1867,7 @@ function downloadCurrentCsv() {
 }
 
 // Wire events
-populateModels();
-initMultiSliders();
-applyLabels();
-$('mode').selectedIndex = 0;
+loadDataset(data, '', true);
 
 $('langBtn').onclick = () => {
   lang = lang === 'zh' ? 'en' : 'zh';
@@ -1412,6 +1880,51 @@ $('printBtn').onclick = () => {
   render(false);
 };
 $('copySummary').onclick = () => copyText($('autoSummaryText').textContent, $('copySummary'), I18N[lang].copySummary);
+$('loadCsvBtn').onclick = $('pickCsvBtn').onclick = () => $('csvFileInput').click();
+$('csvFileInput').onchange = ev => {
+  const f = ev.target.files && ev.target.files[0];
+  if (f) handleCsvFile(f);
+  ev.target.value = '';
+};
+$('resetSampleBtn').onclick = () => loadDataset(data, '', true);
+
+const dropBar = $('csvDropBar');
+['dragenter', 'dragover'].forEach(evName => {
+  document.body.addEventListener(evName, ev => {
+    ev.preventDefault();
+    dropBar.classList.add('drag-over');
+  });
+});
+['dragleave', 'drop'].forEach(evName => {
+  document.body.addEventListener(evName, ev => {
+    ev.preventDefault();
+    if (evName === 'drop') {
+      dropBar.classList.remove('drag-over');
+      const f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+      if (f) handleCsvFile(f);
+    } else if (ev.target === document.body || ev.target === dropBar) {
+      dropBar.classList.remove('drag-over');
+    }
+  });
+});
+
+$('cMinRatio').oninput = $('cMaxRatio').oninput = onConstraintsChanged;
+$('presetNone').onclick = () => {
+  $('cMinRatio').value = '';
+  $('cMaxRatio').value = '';
+  lockedGroups.clear();
+  onConstraintsChanged();
+};
+$('presetHalfTwo').onclick = () => {
+  $('cMinRatio').value = '0.5';
+  $('cMaxRatio').value = '2';
+  onConstraintsChanged();
+};
+$('presetLockSmall').onclick = () => {
+  lockedGroups = new Set(groups.filter(g => sizes[g] < 10));
+  onConstraintsChanged();
+};
+
 $('mode').onchange = () => {
   if ($('mode').selectedIndex !== 4) activePreview = '';
   render(false);
@@ -1497,7 +2010,5 @@ $('pairChart').onclick = ev => {
   }
   render(false);
 };
-
-render(false);
 </script>
 </html>

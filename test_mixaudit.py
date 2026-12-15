@@ -220,6 +220,89 @@ class Tests(unittest.TestCase):
         for status_token in ("tie_only", "dominant", "already_tied"):
             self.assertIn(status_token, body)
 
+    def test_constrained_margin_and_audit(self):
+        # Unconstrained vs constrained on synthetic data
+        gaps = {"x": F(1), "y": F(1, 2), "z": F(-1, 2)}
+        w = {"x": F(1, 10), "y": F(8, 10), "z": F(1, 10)}
+        self.assertEqual(margin(gaps, w, bounds=None), margin(gaps, w))
+
+        # Tight cap on receiver z (max 0.25 -> cap 0.15) makes 0.5*1 + 0.8*0.5? Wait: initial gap = 0.1 + 0.4 - 0.05 = 0.45.
+        # Moving 0.10 from x to z reduces by 0.15, leaving 0.30; remaining cap on z is 0.05 (reduces by 0.05), leaving 0.25 -> infeasible!
+        tight_bounds = {"x": (F(0), F(1)), "y": (F(0), F(1)), "z": (F(0), F(1, 4))}
+        self.assertEqual(margin(gaps, w, bounds=tight_bounds), (None, []))
+
+        # Cap z at 0.40 (cap 0.30) and drain x (0.10 -> -0.15) + y (0.20 -> -0.20) + wait: x->z (0.10 * 1.5 = 0.15), y->z (0.20 * 1.0 = 0.20) => 0.35 (still need 0.10)!
+        # Let's test exact boundary where x is locked and y supplies to z: cap z at 0.60 (cap 0.50).
+        # Initial gap=0.45. With x locked, only y->z (gain=1.0) works: cost = 0.45.
+        lock_x = {"x": (F(1, 10), F(1, 10)), "y": (F(0), F(1)), "z": (F(0), F(1))}
+        cost_x, moves_x = margin(gaps, w, bounds=lock_x)
+        self.assertEqual(cost_x, F(45, 100))
+        self.assertEqual(moves_x, [("y", "z", F(45, 100))])
+
+        # Real SWE-bench data with min_ratio=0.5, max_ratio=2.0, locked=("pallets__flask", "mwaskom__seaborn")
+        swebench = Path(__file__).parent / "examples" / "swebench.csv"
+        uncon = audit(swebench)
+        con = audit(swebench, min_ratio=0.5, max_ratio=2.0, locked=("pallets__flask", "mwaskom__seaborn"))
+        self.assertEqual(con["constraints"], {
+            "min_ratio": 0.5,
+            "max_ratio": 2.0,
+            "locked": ["mwaskom__seaborn", "pallets__flask"],
+        })
+        w_real = {g: F(n, 500) for g, n in con["sizes"].items()}
+        for a, b, gap, cost, status, moves in con["margins"]:
+            if status in ("reversible", "tie_only"):
+                q = dict(w_real)
+                for src, dst, amt in moves:
+                    q[src] -= amt
+                    q[dst] += amt
+                self.assertEqual(sum(q.values()), 1)
+                self.assertEqual(sum(q[g] * (con["local"][g][a] - con["local"][g][b]) for g in q), 0)
+                self.assertEqual(q["pallets__flask"], w_real["pallets__flask"])
+                self.assertEqual(q["mwaskom__seaborn"], w_real["mwaskom__seaborn"])
+                for g, val in q.items():
+                    if g not in ("pallets__flask", "mwaskom__seaborn"):
+                        self.assertGreaterEqual(val, F(1, 2) * w_real[g])
+                        self.assertLessEqual(val, 2 * w_real[g])
+        sc_uncon = stability_curve(uncon, (F(5, 100),))
+        sc_con = stability_curve(con, (F(5, 100),))
+        self.assertLessEqual(sc_con["points"][0]["ratio"], sc_uncon["points"][0]["ratio"])
+
+        for bad_kwargs in (
+            {"min_ratio": 1.5},
+            {"max_ratio": 0.5},
+            {"locked": ("no_such_group",)},
+        ):
+            with self.assertRaises(ValueError):
+                audit(swebench, **bad_kwargs)
+
+    def test_cli_constraints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            csv_path = tmp_dir / "input.csv"
+            csv_path.write_text("group,tasks,M1,M2\ng1,3,3,0\ng2,1,0,1\n", encoding="utf-8")
+            out_dir = tmp_dir / "out"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                main([str(csv_path), "-o", str(out_dir), "--min-ratio", "0.5", "--max-ratio", "2.0", "--lock", "g2"])
+            stdout = buf.getvalue()
+            self.assertIn("Constraints:", stdout)
+            html = (out_dir / "index.html").read_text(encoding="utf-8")
+            m = re.search(r"const data = JSON\.parse\((\".*?\")\);", html)
+            payload = json.loads(json.loads(m.group(1)))
+            self.assertEqual(payload["constraints"], {"min_ratio": 0.5, "max_ratio": 2.0, "locked": ["g2"]})
+
+    def test_v03_report_features(self):
+        html = (Path(__file__).parent / "report.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count("</script>"), 1)
+        for token in (
+            'id="csvFileInput"',
+            'id="cMinRatio"',
+            'id="cMaxRatio"',
+            "function auditFromCsvText(",
+            "function computeConstrainedMargin(",
+        ):
+            self.assertIn(token, html)
+
 
 if __name__ == '__main__':
     unittest.main()

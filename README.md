@@ -4,6 +4,8 @@
 
 A small offline tool for grouped accuracy and pass rates. Give it solved counts per group. Get a standalone bilingual HTML report (`zh` / `en`) with interactive weight controls, sensitivity curves, and three CSV files. Python 3.9+, standard library only.
 
+**Live Demo (no Python install required — drag & drop your CSV in-browser):** https://zxxwy-cn.github.io/MixAudit/
+
 ## Quick start · 快速开始
 
 From the project directory, run the included example and open `mix-report/index.html` in your browser.
@@ -18,9 +20,10 @@ python3 -m unittest -v
 ```sh
 python3 mixaudit.py my_results.csv -o my-report
 python3 mixaudit.py my_results.csv -o my-report --lang en --open
+python3 mixaudit.py my_results.csv -o my-constrained --min-ratio 0.5 --max-ratio 2.0 --lock tiny_group
 ```
 
-In Python, call `from mixaudit import audit, export, stability_curve` and then `res = audit("my_results.csv"); export(res, "my-report")` (or pass `lang="en"`), and `stability_curve(res)` for exact `Fraction` values of $V(\varepsilon)$.
+In Python, call `from mixaudit import audit, export, stability_curve` and then `res = audit("my_results.csv", min_ratio=0.5, max_ratio=2.0, locked=("tiny_group",)); export(res, "my-report")` (or pass `lang="en"`), and `stability_curve(res)` for exact `Fraction` values of $V(\varepsilon)$.
 
 ## Input · 输入
 
@@ -38,7 +41,7 @@ math,20,10,14
 
 ## Results · 输出
 
-- `index.html` — interactive offline dashboard (`中文 / EN` toggle, plus print-friendly B&W mode). 支持自动生成中英文分析摘要与一键复制、单组滑块与多组联合微调（曲线实时联动当前配比）、排名反转热力图（可自定义分级阈值）、排名稳定性曲线 $V(\varepsilon)$、敏感性总览表，以及导出自定义权重 CSV、SVG 矢量图与 LaTeX (`booktabs`) 论文表格。
+- `index.html` — interactive offline dashboard (`中文 / EN` toggle, plus print-friendly B&W mode). 支持网页端直接拖拽/导入本地 CSV 实时计算、实时权重变化约束（下限/上限倍率与分组锁定）、自动生成中英文分析摘要与一键复制、单组滑块与多组联合微调（曲线实时联动当前配比）、排名反转热力图（可自定义分级阈值）、排名稳定性曲线 $V(\varepsilon)$、敏感性总览表，以及导出自定义权重 CSV、SVG 矢量图与 LaTeX (`booktabs`) 论文表格。
 - `scores.csv` — original, equal-group and leave-one-group-out scores in percent. A reversal requires opposite strict orderings. Ties in either ordering do not count.
 - `thresholds.csv` — interior ties when one group varies and other weights stay proportional. For local score gap x and pooled remaining gap y, the tie is at y/(y−x) when signs differ.
 - `margins.csv` — minimum share of total weight to move to reach a tie anywhere on the probability simplex. Each move lists source, destination and percent of total mass. A blank cost means one model leads in every group. A tie on the boundary need not allow a reversal.
