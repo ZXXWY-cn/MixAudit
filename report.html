@@ -29,6 +29,8 @@ button.active-btn:hover{background:#253d52}
 button.sm{padding:4px 9px;font-size:12.5px}
 input[type=range]{width:100%;margin:14px 0 4px;accent-color:#007969}
 .row{display:grid;grid-template-columns:minmax(0,1.5fr) 1fr 68px 66px;gap:10px;align-items:center;padding:8px 0;font-size:14px;border-bottom:1px solid #edf0f3}
+.rank-env{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;font-size:11.5px;background:#eef7f5;color:#0f4f45;border:1px solid #cbe4de}
+.rank-env.locked{background:#f3f5f7;color:#586b7b;border-color:#dce4e9}
 .row>*{min-width:0;overflow-wrap:anywhere}
 .row>:nth-last-child(-n+2){text-align:right}
 .track{height:8px;background:#ecf0f2;border-radius:8px;overflow:hidden}
@@ -239,6 +241,52 @@ tbody tr.active-row{background:#eef7f5}
     <svg id="stabilitySvg" viewBox="0 0 640 220" role="img" aria-label="Rank stability curve"></svg>
   </div>
 </section>
+<section id="rankIntervalSection">
+  <div class="line">
+    <div>
+      <h2 id="rankEnvH2"></h2>
+      <small id="rankEnvSub"></small>
+    </div>
+    <div class="actions">
+      <button id="exportRankEnvSvg" class="sm" type="button"></button>
+    </div>
+  </div>
+  <div class="chart-wrap">
+    <svg id="rankIntervalSvg" role="img" aria-label="Model rank envelopes"></svg>
+    <div class="label" id="rankEnvNote" style="padding:2px 4px"></div>
+  </div>
+</section>
+<section id="bootstrapSection">
+  <div class="line">
+    <div>
+      <h2 id="bootH2"></h2>
+      <small id="bootSub"></small>
+    </div>
+    <div class="actions">
+      <button id="exportBootCiSvg" class="sm" type="button" hidden></button>
+      <button id="exportWinRateSvg" class="sm" type="button" hidden></button>
+    </div>
+  </div>
+  <div id="bootNotice" class="panel tiny" hidden></div>
+  <div id="bootContent" hidden>
+    <div class="overview-grid">
+      <div class="chart-wrap" style="margin-top:0">
+        <div class="tiny" style="font-weight:600;margin-bottom:4px" id="bootCiTitle"></div>
+        <svg id="bootstrapCiSvg" role="img" aria-label="Bootstrap 95% confidence intervals"></svg>
+      </div>
+      <div class="chart-wrap" style="margin-top:0;overflow-x:auto">
+        <div class="tiny" style="font-weight:600;margin-bottom:4px" id="winRateTitle"></div>
+        <svg id="winRateSvg" role="img" aria-label="Pairwise bootstrap win rate matrix"></svg>
+      </div>
+    </div>
+    <div class="table-box" style="margin-top:12px">
+      <table>
+        <thead><tr id="bootTblHead"></tr></thead>
+        <tbody id="bootTblBody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
 <section>
   <div class="line">
     <div>
@@ -293,7 +341,7 @@ const pct = x => (100 * x).toFixed(2) + '%';
 const eps = 1e-12;
 
 let models = [], sizes = {}, local = {}, scenarios = [], thresholds = [], margins = [];
-let unconstrainedMargins = [];
+let unconstrainedMargins = [], rankIntervals = [], initialRankIntervals = [], bootstrapData = null;
 let groups = [], total = 0, base = {}, origWeights = {}, equalWeights = {};
 
 let lang = data.lang === 'en' ? 'en' : 'zh';
@@ -318,7 +366,7 @@ const I18N = {
     loadCsv: '导入 CSV',
     resetSample: '恢复内置示例',
     builtInSample: '内置示例',
-    dropPrompt: '拖拽 CSV（group,tasks,model1,model2,...）到此处即可本地即时分析，无需上传服务器。',
+    dropPrompt: '拖拽分组 CSV（group,tasks,...）或逐题 0/1 CSV（task_id,group,...）到此处即可本地即时分析。',
     printBtnOn: '彩色视图',
     printBtnOff: '黑白打印',
     summary: (t, g, m) => `${t} 道任务  /  ${g} 个分组  /  ${m} 个模型`,
@@ -392,6 +440,19 @@ const I18N = {
     stabPairs: (k, n) => `${k} / ${n} 对可反转`,
     overviewH2: '敏感性总览',
     overviewSub: '点击任意分组或模型对可快速定位排查。',
+    rankEnvH2: '可行名次区间（Rank Envelope）',
+    rankEnvSub: '在当前权重约束下，基于两两胜负支配关系保证的最好至最差可能名次区间。',
+    rankEnvNote: '竖线为原始名次，横条为 [最好名次, 最差名次] 区间。此区间为两两可达性导出的外包络保证界限。',
+    bootH2: '配对 Bootstrap 与抽样不确定性',
+    bootSub: (r, seed) => `基于逐题 0/1 结果的 ${r} 次配对重采样（seed=${seed}），区分「抽样波动」与「分布调权敏感性」。`,
+    bootSubMissing: '需逐题 0/1 输入以启用配对 Bootstrap 置信区间与两两胜率分析。',
+    bootMissingNotice: '当前输入为分组汇总数据，缺少模型间逐题共现关系，因此不进行逐题 Bootstrap 推断；请导入包含 task_id,group,model1,model2,... 的逐题 0/1 CSV 以启用 95% 置信区间、排名第一概率与胜率矩阵。',
+    bootCiTitle: '模型得分与 95% 配对置信区间',
+    winRateTitle: '两两 Bootstrap 胜率矩阵 P(行 > 列)',
+    bootHeads: ['模型', '得分', '95% 置信区间', 'Rank #1 概率', '名次区间'],
+    exportCiSvg: '导出 CI 图',
+    exportWinSvg: '导出胜率图',
+    bootPairLine: (a, b, lo, hi, pA, pB) => `抽样不确定性（配对 Bootstrap）：${a} − ${b} 分差 95% CI 为 [${lo >= 0 ? '+' : ''}${lo.toFixed(2)}, ${hi >= 0 ? '+' : ''}${hi.toFixed(2)}] pp；P(${a} > ${b}) = ${pA.toFixed(1)}%，P(${b} > ${a}) = ${pB.toFixed(1)}%。`,
     groupTblTitle: '各分组影响力',
     groupHeads: ['分组', '题数', '占比', '移除反转', '单组交点'],
     smallBadge: '小样本',
@@ -403,7 +464,7 @@ const I18N = {
     noFragile: '当前条件下没有可通过调权打平的模型对。',
     latexH2: '论文表格导出（LaTeX）',
     latexSub: '自动转义模型与分组名，生成可直接用于论文的 booktabs 表格。',
-    latexKinds: ['当前排名与敏感性', '最易反转模型对（Top 10）', '排名稳定性曲线 V(ε)'],
+    latexKinds: ['当前排名与名次区间', '最易反转模型对（Top 10）', '排名稳定性曲线 V(ε)', 'Bootstrap 95% CI 与名次区间'],
     copyLatex: '复制 LaTeX',
     downloadTex: '下载 .tex',
     footer: '敏感性分析固定各组观测正确率。小样本组的权重放大后，结果可能很不稳定。此处未估计统计显著性，也不能据此预测新样本表现。所有计算均在本地进行。',
@@ -417,7 +478,7 @@ const I18N = {
     loadCsv: 'Load CSV',
     resetSample: 'Reset sample',
     builtInSample: 'Built-in sample',
-    dropPrompt: 'Drop any CSV (group,tasks,model1,model2,...) here to analyze locally in your browser.',
+    dropPrompt: 'Drop a grouped CSV (group,tasks,...) or per-instance 0/1 CSV (task_id,group,...) here to analyze locally.',
     printBtnOn: 'Color view',
     printBtnOff: 'Print B&W',
     summary: (t, g, m) => `${t} tasks  /  ${g} groups  /  ${m} models`,
@@ -491,6 +552,19 @@ const I18N = {
     stabPairs: (k, n) => `${k} / ${n} pairs`,
     overviewH2: 'Sensitivity Overview',
     overviewSub: 'Click any group or pair row to inspect it above.',
+    rankEnvH2: 'Feasible Rank Envelopes',
+    rankEnvSub: 'Guaranteed [best, worst] rank interval for each model from pairwise dominance across all weight vectors allowed by active constraints.',
+    rankEnvNote: 'Vertical dot marks original task-weighted rank; bar spans [best, worst] feasible ranks (outer pairwise envelope).',
+    bootH2: 'Paired Bootstrap & Sampling Uncertainty',
+    bootSub: (r, seed) => `${r} paired resamples over shared per-instance 0/1 outcomes (seed=${seed}), separating sampling noise from mix sensitivity.`,
+    bootSubMissing: 'Requires per-instance 0/1 input to estimate paired sampling uncertainty.',
+    bootMissingNotice: 'Current input is grouped counts only, which lacks per-question model co-occurrence; load a per-instance 0/1 CSV (task_id,group,model1,model2,...) to compute paired 95% CIs, P(Rank #1), and win-rate matrices.',
+    bootCiTitle: 'Model Accuracy & 95% Paired Bootstrap CI',
+    winRateTitle: 'Pairwise Bootstrap Win-Rate Matrix P(row > col)',
+    bootHeads: ['Model', 'Accuracy', '95% CI', 'P(Rank #1)', 'Rank Env.'],
+    exportCiSvg: 'Export CI SVG',
+    exportWinSvg: 'Export Win SVG',
+    bootPairLine: (a, b, lo, hi, pA, pB) => `Sampling uncertainty (paired bootstrap): ${a} − ${b} diff 95% CI = [${lo >= 0 ? '+' : ''}${lo.toFixed(2)}, ${hi >= 0 ? '+' : ''}${hi.toFixed(2)}] pp; P(${a} > ${b}) = ${pA.toFixed(1)}%, P(${b} > ${a}) = ${pB.toFixed(1)}%.`,
     groupTblTitle: 'Group Impact',
     groupHeads: ['Group', 'Tasks', 'Share', 'Omit flips', 'Crossings'],
     smallBadge: 'small',
@@ -502,7 +576,7 @@ const I18N = {
     noFragile: 'No pair can reach a tie under the active constraints.',
     latexH2: 'Paper Export (LaTeX)',
     latexSub: 'Escapes group and model names automatically into ready-to-paste booktabs tables.',
-    latexKinds: ['Current Ranking & Sensitivity', 'Most Fragile Pairs (Top 10)', 'Stability Curve V(ε)'],
+    latexKinds: ['Current Ranking & Rank Envelope', 'Most Fragile Pairs (Top 10)', 'Stability Curve V(ε)', 'Bootstrap 95% CI & Rank Envelope'],
     copyLatex: 'Copy LaTeX',
     downloadTex: 'Download .tex',
     footer: 'Sensitivity analysis holds observed per-group rates fixed. Amplifying tiny groups can produce unstable rankings. No statistical significance or generalization to new tasks is inferred. Everything runs locally.',
@@ -629,9 +703,30 @@ function hasActiveConstraints() {
   return minRatio !== null || maxRatio !== null || lockedGroups.size > 0;
 }
 
+function computeRankIntervals() {
+  const bounds = activeBoundsMap();
+  return models.map(m => {
+    const origRank = 1 + models.filter(o => base[o] - base[m] > eps).length;
+    let mustBeat = 0, canBeat = 0;
+    for (const o of models) {
+      if (o === m) continue;
+      const g_om = {}, g_mo = {};
+      for (const g of groups) {
+        const d = local[g][o] - local[g][m];
+        g_om[g] = d;
+        g_mo[g] = -d;
+      }
+      if (computeMinAchievableGap(g_om, origWeights, bounds) > 1e-9) mustBeat++;
+      if (computeMinAchievableGap(g_mo, origWeights, bounds) < -1e-9) canBeat++;
+    }
+    return {model: m, orig_rank: origRank, best_rank: 1 + mustBeat, worst_rank: 1 + canBeat};
+  });
+}
+
 function recomputeMargins() {
   if (!hasActiveConstraints() && unconstrainedMargins.length) {
     margins = unconstrainedMargins;
+    rankIntervals = initialRankIntervals.length ? initialRankIntervals : computeRankIntervals();
     return;
   }
   const bounds = activeBoundsMap();
@@ -662,14 +757,130 @@ function recomputeMargins() {
     }
   }
   margins = next;
+  rankIntervals = computeRankIntervals();
+}
+
+function mulberry32(seed) {
+  let t = seed >>> 0;
+  return () => {
+    t += 0x6D2B79F5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function quantile(sortedVals, q) {
+  if (!sortedVals.length) return 0;
+  const idx = q * (sortedVals.length - 1);
+  const lo = Math.floor(idx);
+  const hi = Math.min(lo + 1, sortedVals.length - 1);
+  return sortedVals[lo] + (idx - lo) * (sortedVals[hi] - sortedVals[lo]);
+}
+
+function runPairedBootstrap(instances, order, nResamples = 1000, seed = 42) {
+  const n = instances.length;
+  const mCount = order.length;
+  if (!n || nResamples <= 0) return null;
+
+  const patMap = new Map();
+  const patterns = [];
+  const patCounts = [];
+  for (const inst of instances) {
+    const vec = order.map(m => inst[m]);
+    const key = vec.join('');
+    if (patMap.has(key)) {
+      patCounts[patMap.get(key)] += 1;
+    } else {
+      patMap.set(key, patterns.length);
+      patterns.push(vec);
+      patCounts.push(1);
+    }
+  }
+  const cum = [];
+  let running = 0;
+  for (const c of patCounts) {
+    running += c;
+    cum.push(running);
+  }
+
+  const rng = mulberry32(seed);
+  const modelScores = Array.from({length: mCount}, () => new Float64Array(nResamples));
+  const rank1Counts = new Int32Array(mCount);
+  const pairIdx = [];
+  for (let i = 0; i < mCount; i++) {
+    for (let j = i + 1; j < mCount; j++) pairIdx.push([i, j]);
+  }
+  const pairDiffs = Array.from({length: pairIdx.length}, () => new Float64Array(nResamples));
+  const pairGt = new Int32Array(pairIdx.length);
+  const pairLt = new Int32Array(pairIdx.length);
+  const pLen = patterns.length;
+
+  for (let r = 0; r < nResamples; r++) {
+    const totals = new Int32Array(mCount);
+    for (let k = 0; k < n; k++) {
+      const target = rng() * n;
+      let lo = 0, hi = pLen - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (cum[mid] <= target) lo = mid + 1;
+        else hi = mid;
+      }
+      const pat = patterns[lo];
+      for (let mi = 0; mi < mCount; mi++) totals[mi] += pat[mi];
+    }
+    let bestTot = -1;
+    for (let mi = 0; mi < mCount; mi++) {
+      if (totals[mi] > bestTot) bestTot = totals[mi];
+    }
+    for (let mi = 0; mi < mCount; mi++) {
+      modelScores[mi][r] = totals[mi] / n;
+      if (totals[mi] === bestTot) rank1Counts[mi] += 1;
+    }
+    for (let pi = 0; pi < pairIdx.length; pi++) {
+      const [i, j] = pairIdx[pi];
+      const ti = totals[i], tj = totals[j];
+      pairDiffs[pi][r] = (ti - tj) / n;
+      if (ti > tj) pairGt[pi] += 1;
+      else if (tj > ti) pairLt[pi] += 1;
+    }
+  }
+
+  const modelsOut = {};
+  for (let mi = 0; mi < mCount; mi++) {
+    const arr = Array.from(modelScores[mi]).sort((a, b) => a - b);
+    const mean = arr.reduce((acc, v) => acc + v, 0) / nResamples;
+    const varSum = arr.reduce((acc, v) => acc + (v - mean) * (v - mean), 0);
+    modelsOut[order[mi]] = {
+      ci95: [quantile(arr, 0.025), quantile(arr, 0.975)],
+      se: Math.sqrt(varSum / Math.max(1, nResamples - 1)),
+      p_rank1: rank1Counts[mi] / nResamples
+    };
+  }
+  const pairsOut = pairIdx.map(([i, j], pi) => {
+    const darr = Array.from(pairDiffs[pi]).sort((a, b) => a - b);
+    return [
+      order[i],
+      order[j],
+      quantile(darr, 0.025),
+      quantile(darr, 0.975),
+      pairGt[pi] / nResamples,
+      pairLt[pi] / nResamples
+    ];
+  });
+  return {resamples: nResamples, seed, models: modelsOut, pairs: pairsOut};
 }
 
 function auditFromCsvText(text) {
   const rows = parseCsv(text);
   if (!rows.length) throw new Error('Empty CSV file');
   const header = rows[0].map(s => s.trim());
-  if (header.length < 4 || header[1] !== 'tasks') {
-    throw new Error('Expected header: group,tasks,model1,model2,...');
+  const isInst = header.length >= 4 &&
+    (header[0] === 'task_id' || header[0] === 'instance_id') &&
+    ['group', 'repo', 'category', 'subject'].includes(header[1]);
+
+  if (!isInst && (header.length < 4 || header[1] !== 'tasks')) {
+    throw new Error('Expected header group,tasks,model1,model2,... or task_id,group,model1,model2,...');
   }
   if (header.some(h => !h) || new Set(header).size !== header.length) {
     throw new Error('Column names must be unique and nonempty');
@@ -677,25 +888,49 @@ function auditFromCsvText(text) {
   const rawModels = header.slice(2);
   const rawSizes = {};
   const counts = {};
+  const instances = [];
+  const seenIds = new Set();
+
   for (let idx = 1; idx < rows.length; idx++) {
     const row = rows[idx];
     if (!row.length || !row.some(c => c.trim() !== '')) continue;
-    const g = row[0].trim();
-    if (!g || Object.prototype.hasOwnProperty.call(rawSizes, g) || row.length !== header.length) {
-      throw new Error(`Row ${idx + 1}: missing/duplicate group or wrong column count`);
+    if (row.length !== header.length) {
+      throw new Error(`Row ${idx + 1}: wrong column count`);
     }
-    const nums = row.slice(1).map(c => {
-      const s = c.trim();
-      if (!/^-?\d+$/.test(s)) throw new Error(`Row ${idx + 1}: expected integer counts, no missing values`);
-      return Number(s);
-    });
-    const n = nums[0];
-    const sc = nums.slice(1);
-    if (n <= 0 || sc.some(x => x < 0 || x > n)) {
-      throw new Error(`Row ${idx + 1}: require tasks > 0 and 0 <= solved <= tasks`);
+    if (isInst) {
+      const tid = row[0].trim();
+      const g = row[1].trim();
+      if (!tid || seenIds.has(tid) || !g) {
+        throw new Error(`Row ${idx + 1}: missing/duplicate task_id or missing group`);
+      }
+      seenIds.add(tid);
+      const vals = row.slice(2).map(c => {
+        const s = c.trim();
+        if (s !== '0' && s !== '1') throw new Error(`Row ${idx + 1}: expected 0/1 integer outcomes`);
+        return Number(s);
+      });
+      rawSizes[g] = (rawSizes[g] || 0) + 1;
+      if (!counts[g]) counts[g] = Object.fromEntries(rawModels.map(m => [m, 0]));
+      rawModels.forEach((m, mi) => { counts[g][m] += vals[mi]; });
+      instances.push(Object.fromEntries(rawModels.map((m, mi) => [m, vals[mi]])));
+    } else {
+      const g = row[0].trim();
+      if (!g || Object.prototype.hasOwnProperty.call(rawSizes, g)) {
+        throw new Error(`Row ${idx + 1}: missing/duplicate group`);
+      }
+      const nums = row.slice(1).map(c => {
+        const s = c.trim();
+        if (!/^-?\d+$/.test(s)) throw new Error(`Row ${idx + 1}: expected integer counts, no missing values`);
+        return Number(s);
+      });
+      const n = nums[0];
+      const sc = nums.slice(1);
+      if (n <= 0 || sc.some(x => x < 0 || x > n)) {
+        throw new Error(`Row ${idx + 1}: require tasks > 0 and 0 <= solved <= tasks`);
+      }
+      rawSizes[g] = n;
+      counts[g] = Object.fromEntries(rawModels.map((m, mi) => [m, sc[mi]]));
     }
-    rawSizes[g] = n;
-    counts[g] = Object.fromEntries(rawModels.map((m, mi) => [m, sc[mi]]));
   }
   const gNames = Object.keys(rawSizes);
   if (gNames.length < 2) throw new Error('At least two groups required');
@@ -746,7 +981,6 @@ function auditFromCsvText(text) {
     }
   }
 
-  // Compute unconstrained margins with two-pointer solver
   const mList = [];
   for (const [a, b] of pairs) {
     const gap = baseScores[a] - baseScores[b];
@@ -761,7 +995,6 @@ function auditFromCsvText(text) {
       gaps[g] = d;
       if (d < minG) minG = d;
     }
-    // Temporarily run unconstrained transfer over gNames
     const donors = gNames.filter(g => wOrig[g] > eps).sort((x, y) => gaps[y] - gaps[x]);
     const receivers = gNames.filter(g => 1 - wOrig[g] > eps).sort((x, y) => gaps[x] - gaps[y]);
     let rem = gap;
@@ -784,10 +1017,19 @@ function auditFromCsvText(text) {
       if (cp[dst] <= eps) ri++;
     }
     const cost = rem > 1e-9 ? null : moves.reduce((acc, x) => acc + x[2], 0);
-    const status = minG < -eps ? 'reversible' : (cost !== null ? 'tie_only' : 'dominant');
+    const status = minG > eps ? 'dominant' : (cost === null ? 'infeasible' : (minG < -eps ? 'reversible' : 'tie_only'));
     mList.push([a, b, gap, cost, status, moves]);
   }
-  return {models: order, sizes: rawSizes, local: loc, scenarios: scList, thresholds: thrList, margins: mList};
+  const boot = isInst ? runPairedBootstrap(instances, order, 1000, 42) : null;
+  return {
+    models: order,
+    sizes: rawSizes,
+    local: loc,
+    scenarios: scList,
+    thresholds: thrList,
+    margins: mList,
+    bootstrap: boot
+  };
 }
 
 function computeSingleWeights(g, w) {
@@ -1008,13 +1250,19 @@ function escapeLatex(str) {
 
 function buildLatexTable(kind) {
   const lines = ['% Requires \\usepackage{booktabs}'];
+  const envMap = Object.fromEntries(rankIntervals.map(r => [r.model, r]));
+  const fmtEnv = m => {
+    const r = envMap[m];
+    if (!r) return '—';
+    return r.best_rank === r.worst_rank ? `${r.best_rank}` : `[${r.best_rank}, ${r.worst_rank}]`;
+  };
   if (kind === 0) {
     const s = scoresFromWeights(weights);
     const sorted = [...models].sort((a, b) =>
       Math.abs(s[b] - s[a]) > eps ? s[b] - s[a] : models.indexOf(a) - models.indexOf(b)
     );
-    lines.push('\\begin{table}[t]', '\\centering', '\\begin{tabular}{rlrrr}', '\\toprule');
-    lines.push('Rank & Model & Original (\\%) & Active (\\%) & $\\Delta$ (pp) \\\\', '\\midrule');
+    lines.push('\\begin{table}[t]', '\\centering', '\\begin{tabular}{rlrrrl}', '\\toprule');
+    lines.push('Rank & Model & Original (\\%) & Active (\\%) & $\\Delta$ (pp) & Rank Env. \\\\', '\\midrule');
     let rank = 1;
     sorted.forEach((m, i) => {
       if (i && s[sorted[i - 1]] - s[m] > eps) rank = i + 1;
@@ -1022,9 +1270,9 @@ function buildLatexTable(kind) {
       const curr = (100 * s[m]).toFixed(2);
       const d = 100 * (s[m] - base[m]);
       const dStr = Math.abs(d) < 1e-9 ? '0.00' : (d > 0 ? '+' : '') + d.toFixed(2);
-      lines.push(`${rank} & ${escapeLatex(m)} & ${orig} & ${curr} & ${dStr} \\\\`);
+      lines.push(`${rank} & ${escapeLatex(m)} & ${orig} & ${curr} & ${dStr} & ${fmtEnv(m)} \\\\`);
     });
-    lines.push('\\bottomrule', '\\end{tabular}', '\\caption{Model accuracy under original vs. active group weights.}', '\\end{table}');
+    lines.push('\\bottomrule', '\\end{tabular}', '\\caption{Model accuracy and feasible rank envelopes under active group-weight constraints.}', '\\end{table}');
   } else if (kind === 1) {
     const fragile = margins
       .filter(m => m[4] === 'reversible' || m[4] === 'tie_only')
@@ -1037,7 +1285,7 @@ function buildLatexTable(kind) {
       lines.push(`${escapeLatex(a)} & ${escapeLatex(b)} & ${(100 * gap).toFixed(2)} & ${(100 * cost).toFixed(4)} & ${escapeLatex(status)} \\\\`);
     });
     lines.push('\\bottomrule', '\\end{tabular}', '\\caption{Top fragile model pairs ranked by minimum total variation distance to tie.}', '\\end{table}');
-  } else {
+  } else if (kind === 2) {
     const stab = stabilityMetrics([0.01, 0.02, 0.05, 0.10, 0.15, 0.20, 0.30]);
     lines.push('\\begin{table}[t]', '\\centering', '\\begin{tabular}{rrr}', '\\toprule');
     lines.push('Budget $\\varepsilon$ (\\%) & Reversible Pairs & $V(\\varepsilon)$ (\\%) \\\\', '\\midrule');
@@ -1045,6 +1293,26 @@ function buildLatexTable(kind) {
       lines.push(`${(100 * pt.eps).toFixed(0)} & ${pt.reversible}/${stab.totalNonTied} & ${(100 * pt.ratio).toFixed(2)} \\\\`);
     });
     lines.push('\\bottomrule', '\\end{tabular}', '\\caption{Rank stability curve $V(\\varepsilon)$ across total-variation budgets.}', '\\end{table}');
+  } else {
+    if (!bootstrapData) {
+      lines.push('% Paired bootstrap requires per-instance 0/1 input (task_id,group,model1,model2,...)');
+    }
+    lines.push('\\begin{table}[t]', '\\centering', '\\begin{tabular}{rlrrrl}', '\\toprule');
+    if (bootstrapData) {
+      lines.push('Rank & Model & Score (\\%) & 95\\% CI (\\%) & P(Rank \\#1) (\\%) & Rank Env. \\\\', '\\midrule');
+      models.forEach(m => {
+        const r = envMap[m] || {orig_rank: '-'};
+        const bm = bootstrapData.models[m];
+        lines.push(`${r.orig_rank} & ${escapeLatex(m)} & ${(100 * base[m]).toFixed(2)} & [${(100 * bm.ci95[0]).toFixed(2)}, ${(100 * bm.ci95[1]).toFixed(2)}] & ${(100 * bm.p_rank1).toFixed(1)} & ${fmtEnv(m)} \\\\`);
+      });
+    } else {
+      lines.push('Rank & Model & Score (\\%) & 95\\% CI & P(Rank \\#1) & Rank Env. \\\\', '\\midrule');
+      models.forEach(m => {
+        const r = envMap[m] || {orig_rank: '-'};
+        lines.push(`${r.orig_rank} & ${escapeLatex(m)} & ${(100 * base[m]).toFixed(2)} & --- & --- & ${fmtEnv(m)} \\\\`);
+      });
+    }
+    lines.push('\\bottomrule', '\\end{tabular}', '\\caption{Model scores, paired bootstrap 95\\% confidence intervals, and feasible rank envelopes.}', '\\end{table}');
   }
   return lines.join('\n');
 }
@@ -1110,6 +1378,22 @@ function applyLabels() {
   $('stabHint').textContent = t.stabHint;
   $('overviewH2').textContent = t.overviewH2;
   $('overviewSub').textContent = t.overviewSub;
+  $('rankEnvH2').textContent = t.rankEnvH2;
+  $('rankEnvSub').textContent = t.rankEnvSub;
+  $('rankEnvNote').textContent = t.rankEnvNote;
+  $('exportRankEnvSvg').textContent = t.exportSvg;
+  $('bootH2').textContent = t.bootH2;
+  $('bootSub').textContent = bootstrapData ? t.bootSub(bootstrapData.resamples, bootstrapData.seed) : t.bootSubMissing;
+  $('bootNotice').textContent = t.bootMissingNotice;
+  $('bootCiTitle').textContent = t.bootCiTitle;
+  $('winRateTitle').textContent = t.winRateTitle;
+  $('exportBootCiSvg').textContent = t.exportCiSvg;
+  $('exportWinRateSvg').textContent = t.exportWinSvg;
+  $('exportBootCiSvg').hidden = !bootstrapData;
+  $('exportWinRateSvg').hidden = !bootstrapData;
+  const bHead = $('bootTblHead');
+  bHead.replaceChildren();
+  t.bootHeads.forEach((h, i) => add(bHead, h, i > 0 ? 'num' : '', 'th'));
   $('groupTblTitle').textContent = t.groupTblTitle;
   $('fragileTblTitle').textContent = t.fragileTblTitle;
   $('latexH2').textContent = t.latexH2;
@@ -1377,6 +1661,18 @@ function pair() {
   for (const [from, to, x] of moves) {
     add(out, `${from} → ${to}　${(100 * x).toFixed(4)}%`, 'tiny');
   }
+  if (bootstrapData && bootstrapData.pairs) {
+    const bp = bootstrapData.pairs.find(x => match(x[0], x[1]));
+    if (bp) {
+      const [pa, pb, dLo, dHi, pAgtB, pBgtA] = bp;
+      const forward = pa === a;
+      const loPp = 100 * (forward ? dLo : -dHi);
+      const hiPp = 100 * (forward ? dHi : -dLo);
+      const pA = 100 * (forward ? pAgtB : pBgtA);
+      const pB = 100 * (forward ? pBgtA : pAgtB);
+      add(out, t.bootPairLine(a, b, loPp, hiPp, pA, pB), 'tiny');
+    }
+  }
 
   const mode = $('mode').selectedIndex;
   const isCustomMix = mode === 1 || mode === 4;
@@ -1631,6 +1927,197 @@ function renderStabilityCurve() {
   svg.onclick = svg.onmousemove;
 }
 
+function renderRankIntervals() {
+  const svg = $('rankIntervalSvg');
+  svg.replaceChildren();
+  const n = models.length;
+  const rowH = 26;
+  const maxNameLen = Math.max(...models.map(m => m.length), 6);
+  const leftPad = Math.min(200, Math.max(90, maxNameLen * 7.1 + 14));
+  const rightPad = 56, topPad = 24, bottomPad = 24;
+  const W = 640;
+  const pw = W - leftPad - rightPad;
+  const H = topPad + n * rowH + bottomPad;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  const X = r => n === 1 ? leftPad + pw / 2 : leftPad + ((r - 1) / (n - 1)) * pw;
+  const colBar = printMode ? '#555555' : '#85c4ba';
+  const colDot = printMode ? '#111111' : '#007969';
+  const colLocked = printMode ? '#222222' : '#15293a';
+  const colGrid = printMode ? '#e2e2e2' : '#edf2f5';
+
+  for (let rk = 1; rk <= n; rk++) {
+    const x = X(rk);
+    svg.append(svgEl('line', {x1: x, y1: topPad - 4, x2: x, y2: H - bottomPad + 4, stroke: colGrid, 'stroke-width': 1}));
+    const lbl = svgEl('text', {x, y: topPad - 8, 'text-anchor': 'middle', 'font-size': 10.5, fill: '#586b7b'});
+    lbl.textContent = '#' + rk;
+    svg.append(lbl);
+  }
+
+  rankIntervals.forEach((item, i) => {
+    const cy = topPad + i * rowH + rowH / 2;
+    const mLbl = svgEl('text', {x: leftPad - 8, y: cy + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#15293a'});
+    mLbl.textContent = item.model;
+    svg.append(mLbl);
+
+    const x1 = X(item.best_rank), x2 = X(item.worst_rank), xo = X(item.orig_rank);
+    const fixed = item.best_rank === item.worst_rank;
+    if (!fixed) {
+      svg.append(svgEl('line', {x1, y1: cy, x2, y2: cy, stroke: colBar, 'stroke-width': 7, 'stroke-linecap': 'round'}));
+    }
+    svg.append(svgEl('circle', {cx: xo, cy, r: 4.5, fill: fixed ? colLocked : '#ffffff', stroke: fixed ? colLocked : colDot, 'stroke-width': 2.2}));
+
+    const rTxt = fixed ? `[${item.best_rank}]` : `[${item.best_rank}–${item.worst_rank}]`;
+    const tag = svgEl('text', {x: W - rightPad + 8, y: cy + 4, 'text-anchor': 'start', 'font-size': 10.5, fill: '#415566'});
+    tag.textContent = rTxt;
+    svg.append(tag);
+  });
+}
+
+function renderBootstrapSection() {
+  const notice = $('bootNotice');
+  const content = $('bootContent');
+  if (!bootstrapData) {
+    notice.hidden = false;
+    content.hidden = true;
+    return;
+  }
+  notice.hidden = true;
+  content.hidden = false;
+
+  const envMap = Object.fromEntries(rankIntervals.map(r => [r.model, r]));
+  const tbody = $('bootTblBody');
+  tbody.replaceChildren();
+  for (const m of models) {
+    const bm = bootstrapData.models[m];
+    const r = envMap[m];
+    const tr = add(tbody, '', '', 'tr');
+    add(tr, m, '', 'td');
+    add(tr, pct(base[m]), 'num', 'td');
+    add(tr, `[${pct(bm.ci95[0])}, ${pct(bm.ci95[1])}]`, 'num', 'td');
+    add(tr, (100 * bm.p_rank1).toFixed(1) + '%', 'num', 'td');
+    const envTxt = r ? (r.best_rank === r.worst_rank ? `[${r.best_rank}]` : `[${r.best_rank}–${r.worst_rank}]`) : '—';
+    add(tr, envTxt, 'num', 'td');
+  }
+
+  // 1. Bootstrap 95% CI Error-Bar SVG
+  const ciSvg = $('bootstrapCiSvg');
+  ciSvg.replaceChildren();
+  const n = models.length;
+  const rowH = 26;
+  const maxNameLen = Math.max(...models.map(m => m.length), 6);
+  const leftPad = Math.min(180, Math.max(84, maxNameLen * 6.8 + 12));
+  const rightPad = 24, topPad = 16, bottomPad = 28;
+  const W = 520;
+  const pw = W - leftPad - rightPad;
+  const H = topPad + n * rowH + bottomPad;
+  ciSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  let xMin = 1, xMax = 0;
+  for (const m of models) {
+    const [lo, hi] = bootstrapData.models[m].ci95;
+    if (lo < xMin) xMin = lo;
+    if (hi > xMax) xMax = hi;
+  }
+  const span = Math.max(xMax - xMin, 0.05);
+  xMin = Math.max(0, xMin - span * 0.12);
+  xMax = Math.min(1, xMax + span * 0.12);
+  const X = v => leftPad + ((v - xMin) / (xMax - xMin)) * pw;
+  const colLine = printMode ? '#222222' : '#007969';
+  const colGrid = printMode ? '#e2e2e2' : '#edf2f5';
+
+  for (let i = 0; i <= 4; i++) {
+    const v = xMin + (i / 4) * (xMax - xMin);
+    const x = X(v);
+    ciSvg.append(svgEl('line', {x1: x, y1: topPad, x2: x, y2: H - bottomPad, stroke: colGrid, 'stroke-width': 1}));
+    const lbl = svgEl('text', {x, y: H - 9, 'text-anchor': 'middle', 'font-size': 10, fill: '#586b7b'});
+    lbl.textContent = (100 * v).toFixed(1) + '%';
+    ciSvg.append(lbl);
+  }
+
+  models.forEach((m, i) => {
+    const cy = topPad + i * rowH + rowH / 2;
+    const mLbl = svgEl('text', {x: leftPad - 6, y: cy + 3.5, 'text-anchor': 'end', 'font-size': 10.5, fill: '#15293a'});
+    mLbl.textContent = m;
+    ciSvg.append(mLbl);
+
+    const [lo, hi] = bootstrapData.models[m].ci95;
+    const xLo = X(lo), xHi = X(hi), xMid = X(base[m]);
+    ciSvg.append(svgEl('line', {x1: xLo, y1: cy, x2: xHi, y2: cy, stroke: colLine, 'stroke-width': 2}));
+    ciSvg.append(svgEl('line', {x1: xLo, y1: cy - 4, x2: xLo, y2: cy + 4, stroke: colLine, 'stroke-width': 1.5}));
+    ciSvg.append(svgEl('line', {x1: xHi, y1: cy - 4, x2: xHi, y2: cy + 4, stroke: colLine, 'stroke-width': 1.5}));
+    ciSvg.append(svgEl('circle', {cx: xMid, cy, r: 3.5, fill: '#ffffff', stroke: colLine, 'stroke-width': 2}));
+  });
+
+  // 2. Pairwise Win-Rate Heatmap SVG
+  const wSvg = $('winRateSvg');
+  wSvg.replaceChildren();
+  const winMap = Object.create(null);
+  for (const [a, b, , , pAgtB, pBgtA] of bootstrapData.pairs) {
+    winMap[a + '\0' + b] = pAgtB;
+    winMap[b + '\0' + a] = pBgtA;
+  }
+  const wLeft = Math.min(180, Math.max(76, maxNameLen * 6.5 + 10));
+  const wTop = Math.min(135, Math.max(60, maxNameLen * 4.5 + 14));
+  const cell = n <= 6 ? 48 : n <= 12 ? 36 : 30;
+  const wW = wLeft + n * cell + 16;
+  const wH = wTop + n * cell + 12;
+  wSvg.setAttribute('viewBox', `0 0 ${wW} ${wH}`);
+  wSvg.style.minWidth = Math.min(wW, 460) + 'px';
+
+  models.forEach((m, i) => {
+    const rLbl = svgEl('text', {x: wLeft - 6, y: wTop + i * cell + cell / 2 + 3.5, 'text-anchor': 'end', 'font-size': 10, fill: '#15293a'});
+    rLbl.textContent = m;
+    wSvg.append(rLbl);
+    const cx = wLeft + i * cell + cell / 2, cy = wTop - 6;
+    const cLbl = svgEl('text', {x: cx, y: cy, 'text-anchor': 'start', 'font-size': 10, fill: '#15293a', transform: `rotate(-38 ${cx} ${cy})`});
+    cLbl.textContent = m;
+    wSvg.append(cLbl);
+  });
+
+  const curA = $('a').value, curB = $('b').value;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const x = wLeft + j * cell, y = wTop + i * cell;
+      if (i === j) {
+        wSvg.append(svgEl('rect', {x, y, width: cell, height: cell, fill: '#f8fafb', stroke: '#ffffff', 'stroke-width': 1.2}));
+        const tx = svgEl('text', {x: x + cell / 2, y: y + cell / 2 + 3.5, 'text-anchor': 'middle', 'font-size': 10, fill: '#9aa8b4'});
+        tx.textContent = '—';
+        wSvg.append(tx);
+        continue;
+      }
+      const pWin = winMap[models[i] + '\0' + models[j]] ?? 0;
+      let fill, txtCol;
+      if (printMode) {
+        fill = pWin >= 0.9 ? '#333333' : pWin >= 0.7 ? '#777777' : pWin >= 0.5 ? '#c4c4c4' : '#eeeeee';
+        txtCol = pWin >= 0.7 ? '#ffffff' : '#111111';
+      } else {
+        fill = pWin >= 0.9 ? '#cdece6' : pWin >= 0.65 ? '#e7f5f2' : pWin >= 0.35 ? '#fff6dc' : '#fce4df';
+        txtCol = pWin >= 0.65 ? '#0b5245' : pWin >= 0.35 ? '#6e5200' : '#8d2b18';
+      }
+      const isSel = (models[i] === curA && models[j] === curB) || (models[i] === curB && models[j] === curA);
+      const gCell = svgEl('g', {style: 'cursor:pointer'});
+      gCell.append(svgEl('rect', {x, y, width: cell, height: cell, fill, stroke: isSel ? '#15293a' : '#ffffff', 'stroke-width': isSel ? 2 : 1.2}));
+      const tx = svgEl('text', {x: x + cell / 2, y: y + cell / 2 + 3.5, 'text-anchor': 'middle', 'font-size': cell < 34 ? 8.5 : 9.5, 'font-weight': 600, fill: txtCol});
+      tx.textContent = Math.round(100 * pWin) + '%';
+      gCell.append(tx);
+      const ttl = svgEl('title');
+      ttl.textContent = `P(${models[i]} > ${models[j]}) = ${(100 * pWin).toFixed(1)}%`;
+      gCell.append(ttl);
+      gCell.onclick = () => {
+        $('a').value = models[i];
+        $('b').value = models[j];
+        pair();
+        renderOverviewTables();
+        renderHeatmap();
+        renderBootstrapSection();
+        $('pairH2').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+      };
+      wSvg.append(gCell);
+    }
+  }
+}
+
 function renderOverviewTables() {
   const t = I18N[lang];
   const gSel = $('group').value;
@@ -1738,12 +2225,18 @@ function render(fromSlider = false, skipMultiGroup = null) {
   );
 
   $('scores').replaceChildren();
+  const envMap = Object.fromEntries(rankIntervals.map(r => [r.model, r]));
   let rank = 1;
   sorted.forEach((m, i) => {
     if (i && s[sorted[i - 1]] - s[m] > eps) rank = i + 1;
     const row = add($('scores'), '', 'row');
     const d = s[m] - base[m];
-    add(row, `${rank}. ${m}`);
+    const nameCell = add(row, `${rank}. ${m}`);
+    const rv = envMap[m];
+    if (rv) {
+      const fixed = rv.best_rank === rv.worst_rank;
+      add(nameCell, fixed ? `#${rv.best_rank}` : `#${rv.best_rank}–${rv.worst_rank}`, fixed ? 'rank-env locked' : 'rank-env', 'span');
+    }
     add(add(row, '', 'track'), '', 'bar').style.width = pct(s[m]);
     add(row, pct(s[m]));
     add(row, Math.abs(d) < eps ? '—' : (d > 0 ? '+' : '') + (100 * d).toFixed(2), d > eps ? 'pos' : d < -eps ? 'neg' : '');
@@ -1761,6 +2254,8 @@ function render(fromSlider = false, skipMultiGroup = null) {
   renderOverviewTables();
   renderHeatmap();
   renderStabilityCurve();
+  renderRankIntervals();
+  renderBootstrapSection();
   renderLatex();
 }
 
@@ -1785,6 +2280,7 @@ function loadDataset(dataset, sourceName, builtIn = false) {
   scenarios = dataset.scenarios;
   thresholds = dataset.thresholds;
   margins = dataset.margins;
+  bootstrapData = dataset.bootstrap || null;
   groups = Object.keys(sizes).sort((a, b) => sizes[b] - sizes[a]);
   total = Object.values(sizes).reduce((a, b) => a + b, 0);
   base = scenarios[0].scores;
@@ -1796,6 +2292,8 @@ function loadDataset(dataset, sourceName, builtIn = false) {
   maxRatio = c.max_ratio !== undefined && c.max_ratio !== null ? c.max_ratio : null;
   lockedGroups = new Set(Array.isArray(c.locked) ? c.locked : []);
   unconstrainedMargins = !hasActiveConstraints() ? margins : [];
+  initialRankIntervals = Array.isArray(dataset.rank_intervals) ? dataset.rank_intervals : [];
+  rankIntervals = initialRankIntervals.length ? initialRankIntervals : computeRankIntervals();
 
   $('cMinRatio').value = minRatio === null ? '' : String(minRatio);
   $('cMaxRatio').value = maxRatio === null ? '' : String(maxRatio);
@@ -1978,6 +2476,9 @@ $('stabRangeBtn').onclick = () => {
 $('exportPairSvg').onclick = () => downloadSvg($('pairChart'), 'mixaudit-sensitivity-curve.svg');
 $('exportHeatmapSvg').onclick = () => downloadSvg($('heatmapSvg'), 'mixaudit-reversal-heatmap.svg');
 $('exportStabilitySvg').onclick = () => downloadSvg($('stabilitySvg'), 'mixaudit-stability-curve.svg');
+$('exportRankEnvSvg').onclick = () => downloadSvg($('rankIntervalSvg'), 'mixaudit-rank-envelopes.svg');
+$('exportBootCiSvg').onclick = () => downloadSvg($('bootstrapCiSvg'), 'mixaudit-bootstrap-ci.svg');
+$('exportWinRateSvg').onclick = () => downloadSvg($('winRateSvg'), 'mixaudit-win-rates.svg');
 $('latexKind').onchange = renderLatex;
 $('copyLatex').onclick = () => copyText($('latexOut').value, $('copyLatex'), I18N[lang].copyLatex);
 $('downloadTex').onclick = () => {

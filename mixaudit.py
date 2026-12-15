@@ -2,10 +2,16 @@
 import argparse
 import csv
 import json
+import math
+import random
 import webbrowser
+from collections import Counter
 from fractions import Fraction as F
-from itertools import combinations
+from itertools import accumulate, combinations
 from pathlib import Path
+
+INSTANCE_ID_COLS = ("task_id", "instance_id")
+INSTANCE_GROUP_COLS = ("group", "repo", "category", "subject")
 
 
 def read_counts(path):
@@ -35,6 +41,49 @@ def read_counts(path):
     if len(sizes) < 2:
         raise ValueError("At least two groups required")
     return models, sizes, counts
+
+
+def read_instances(path):
+    """Read per-instance 0/1 outcomes: task_id,group,model1,model2,..."""
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        header = [s.strip() for s in next(reader, [])]
+        if len(header) < 4 or header[0] not in INSTANCE_ID_COLS or header[1] not in INSTANCE_GROUP_COLS:
+            raise ValueError("Expected task_id,group,model1,model2,...")
+        if not all(header) or len(set(header)) != len(header):
+            raise ValueError("Column names must be unique and nonempty")
+        models = header[2:]
+        sizes, counts, seen_ids, instances = {}, {}, set(), []
+        for i, row in enumerate(reader, 2):
+            if not row or not any(c.strip() for c in row):
+                continue
+            if len(row) != len(header):
+                raise ValueError(f"Row {i}: wrong column width")
+            tid, group = row[0].strip(), row[1].strip()
+            if not tid or tid in seen_ids or not group:
+                raise ValueError(f"Row {i}: missing/duplicate task_id or missing group")
+            seen_ids.add(tid)
+            try:
+                vals = [int(c) for c in row[2:]]
+            except ValueError as e:
+                raise ValueError(f"Row {i}: expected 0/1 integer outcomes") from e
+            if any(v not in (0, 1) for v in vals):
+                raise ValueError(f"Row {i}: outcomes must be 0 or 1")
+            sizes[group] = sizes.get(group, 0) + 1
+            if group not in counts:
+                counts[group] = {m: 0 for m in models}
+            for m, v in zip(models, vals):
+                counts[group][m] += v
+            instances.append((tid, group, dict(zip(models, vals))))
+    if len(sizes) < 2:
+        raise ValueError("At least two groups required")
+    return models, sizes, counts, instances
+
+
+def _is_instance_csv(path):
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        header = [s.strip() for s in next(csv.reader(f), [])]
+    return len(header) >= 4 and header[0] in INSTANCE_ID_COLS and header[1] in INSTANCE_GROUP_COLS
 
 
 def _solve_transfers(gaps, weights, bounds=None, stop_at_zero=True):
@@ -91,8 +140,119 @@ def _to_fraction(value):
     return value if isinstance(value, F) else F(str(value))
 
 
-def audit(path, min_ratio=None, max_ratio=None, locked=()):
-    models, sizes, counts = read_counts(path)
+def _quantile(sorted_vals, q):
+    if not sorted_vals:
+        return 0.0
+    idx = q * (len(sorted_vals) - 1)
+    lo = int(idx)
+    hi = min(lo + 1, len(sorted_vals) - 1)
+    return sorted_vals[lo] + (idx - lo) * (sorted_vals[hi] - sorted_vals[lo])
+
+
+def rank_intervals(order, base, local, weights, bounds):
+    """Exact pairwise dominance rank envelope [best, worst] under feasible bounds."""
+    out = []
+    for m in order:
+        orig_rank = 1 + sum(1 for o in order if base[o] > base[m])
+        must_beat = 0
+        can_beat = 0
+        for o in order:
+            if o == m:
+                continue
+            g_om = {g: local[g][o] - local[g][m] for g in weights}
+            if min_achievable_gap(g_om, weights, bounds) > 0:
+                must_beat += 1
+            g_mo = {g: -d for g, d in g_om.items()}
+            if min_achievable_gap(g_mo, weights, bounds) < 0:
+                can_beat += 1
+        out.append({
+            "model": m,
+            "orig_rank": orig_rank,
+            "best_rank": 1 + must_beat,
+            "worst_rank": 1 + can_beat,
+        })
+    return out
+
+
+def paired_bootstrap(instances, order, n_resamples=1000, seed=42):
+    """Paired bootstrap over shared per-instance 0/1 outcomes."""
+    n = len(instances)
+    m_count = len(order)
+    if n == 0 or n_resamples <= 0:
+        return None
+    pat_counts = Counter(tuple(inst[2][m] for m in order) for inst in instances)
+    patterns = list(pat_counts.keys())
+    cum_weights = list(accumulate(pat_counts.values()))
+    p_len = len(patterns)
+    rng = random.Random(seed)
+
+    model_scores = [[] for _ in range(m_count)]
+    rank1_counts = [0] * m_count
+    pair_indices = list(combinations(range(m_count), 2))
+    pair_diffs = [[] for _ in pair_indices]
+    pair_gt = [0] * len(pair_indices)
+    pair_lt = [0] * len(pair_indices)
+
+    for _ in range(n_resamples):
+        draws = Counter(rng.choices(range(p_len), cum_weights=cum_weights, k=n))
+        totals = [0] * m_count
+        for pid, mult in draws.items():
+            pat = patterns[pid]
+            for mi in range(m_count):
+                if pat[mi]:
+                    totals[mi] += mult
+        best_tot = max(totals)
+        for mi, tot in enumerate(totals):
+            model_scores[mi].append(tot / n)
+            if tot == best_tot:
+                rank1_counts[mi] += 1
+        for pi, (i, j) in enumerate(pair_indices):
+            ti, tj = totals[i], totals[j]
+            pair_diffs[pi].append((ti - tj) / n)
+            if ti > tj:
+                pair_gt[pi] += 1
+            elif tj > ti:
+                pair_lt[pi] += 1
+
+    models_out = {}
+    for mi, m in enumerate(order):
+        vals = sorted(model_scores[mi])
+        mean = sum(vals) / n_resamples
+        var = sum((v - mean) ** 2 for v in vals) / max(1, n_resamples - 1)
+        models_out[m] = {
+            "ci95": [_quantile(vals, 0.025), _quantile(vals, 0.975)],
+            "se": math.sqrt(var),
+            "p_rank1": rank1_counts[mi] / n_resamples,
+        }
+
+    pairs_out = []
+    for pi, (i, j) in enumerate(pair_indices):
+        dvals = sorted(pair_diffs[pi])
+        pairs_out.append([
+            order[i],
+            order[j],
+            _quantile(dvals, 0.025),
+            _quantile(dvals, 0.975),
+            pair_gt[pi] / n_resamples,
+            pair_lt[pi] / n_resamples,
+        ])
+
+    return {
+        "resamples": n_resamples,
+        "seed": seed,
+        "models": models_out,
+        "pairs": pairs_out,
+    }
+
+
+def audit(path, min_ratio=None, max_ratio=None, locked=(), bootstrap=1000, seed=42):
+    if bootstrap < 0:
+        raise ValueError("bootstrap must be >= 0")
+    if _is_instance_csv(path):
+        models, sizes, counts, instances = read_instances(path)
+    else:
+        models, sizes, counts = read_counts(path)
+        instances = None
     min_r = None if min_ratio is None else _to_fraction(min_ratio)
     max_r = None if max_ratio is None else _to_fraction(max_ratio)
     if min_r is not None and not (0 <= min_r <= 1):
@@ -152,13 +312,16 @@ def audit(path, min_ratio=None, max_ratio=None, locked=()):
             else:
                 status = "tie_only"
         margins.append((a,b,base[a]-base[b],cost,status,moves))
+    intervals = rank_intervals(order, base, local, w, bounds)
+    boot = paired_bootstrap(instances, order, n_resamples=bootstrap, seed=seed) if (instances is not None and bootstrap > 0) else None
     constraints = {
         "min_ratio": None if min_r is None else float(min_r),
         "max_ratio": None if max_r is None else float(max_r),
         "locked": sorted(locked_set),
     }
     return dict(models=order, sizes=sizes, local=local, scenarios=scenarios,
-                thresholds=thresholds, margins=margins, constraints=constraints)
+                thresholds=thresholds, margins=margins, constraints=constraints,
+                rank_intervals=intervals, bootstrap=boot)
 
 
 def pct(value):
@@ -199,6 +362,13 @@ def export(result, destination, lang="zh"):
     write("margins.csv", ["model_a","model_b","gap_pp","min_tv_pct","status","moves_pct"],
           ((a,b,pct(gap),pct(cost),status,json.dumps([(g,h,pct(x)) for g,h,x in moves],
            ensure_ascii=False)) for a,b,gap,cost,status,moves in result["margins"]))
+    boot = result.get("bootstrap")
+    if boot is not None:
+        base_scores = result["scenarios"][0]["scores"]
+        write("bootstrap.csv", ["model", "score_pct", "ci95_low_pct", "ci95_high_pct", "se_pp", "p_rank1_pct"],
+              ((m, pct(base_scores[m]), pct(boot["models"][m]["ci95"][0]),
+                pct(boot["models"][m]["ci95"][1]), pct(boot["models"][m]["se"]),
+                pct(boot["models"][m]["p_rank1"])) for m in models))
     template = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
     payload = {**result, "lang": lang}
     data = json.dumps(payload, default=float, ensure_ascii=True).replace("<", "\\u003c")
@@ -218,14 +388,19 @@ def main(argv=None):
                         help="Upper weight multiplier per group (e.g. 2.0)")
     parser.add_argument("--lock", action="append", default=[], dest="locked",
                         help="Lock a group's weight at its original share (repeatable)")
+    parser.add_argument("--bootstrap", type=int, default=1000,
+                        help="Paired bootstrap resamples for per-instance CSV (0 to disable)")
+    parser.add_argument("--seed", type=int, default=42,
+                        help="Random seed for paired bootstrap")
     parser.add_argument("--open", dest="open_browser", action="store_true",
                         help="Open the generated index.html in the default browser")
     args = parser.parse_args(argv)
     try:
-        if args.csv.resolve() in [(Path(args.out)/f).resolve() for f in
-                                  ("index.html","scores.csv","thresholds.csv","margins.csv")]:
+        protected = ["index.html", "scores.csv", "thresholds.csv", "margins.csv", "bootstrap.csv"]
+        if args.csv.resolve() in [(Path(args.out)/f).resolve() for f in protected]:
             parser.error("Choose a different output folder to preserve your input")
-        r = audit(args.csv, min_ratio=args.min_ratio, max_ratio=args.max_ratio, locked=args.locked)
+        r = audit(args.csv, min_ratio=args.min_ratio, max_ratio=args.max_ratio,
+                  locked=args.locked, bootstrap=args.bootstrap, seed=args.seed)
         export(r, args.out, lang=args.lang)
     except (ValueError, OSError, csv.Error) as e:
         parser.error(str(e))
@@ -250,6 +425,8 @@ def main(argv=None):
     if sc["total_non_tied"] > 0:
         pt = sc["points"][0]
         print(f"Stability V(5%): {100*float(pt['ratio']):.1f}% ({pt['reversible']}/{sc['total_non_tied']} pairs)")
+    if r.get("bootstrap") is not None:
+        print(f"Bootstrap: {r['bootstrap']['resamples']} paired resamples (seed={r['bootstrap']['seed']})")
     print("Report:", report_path)
     if args.open_browser:
         webbrowser.open(report_path.as_uri())

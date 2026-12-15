@@ -303,6 +303,98 @@ class Tests(unittest.TestCase):
         ):
             self.assertIn(token, html)
 
+    def test_rank_intervals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "tied.csv"
+            # A & B tied at 3/4 (opposite across g1/g2); C strictly dominated in every group
+            p.write_text("group,tasks,A,B,C\ng1,2,2,1,0\ng2,2,1,2,0\n", encoding="utf-8")
+            r = audit(p)
+            env = {x["model"]: x for x in r["rank_intervals"]}
+            self.assertEqual(env["A"], {"model": "A", "orig_rank": 1, "best_rank": 1, "worst_rank": 2})
+            self.assertEqual(env["B"], {"model": "B", "orig_rank": 1, "best_rank": 1, "worst_rank": 2})
+            self.assertEqual(env["C"], {"model": "C", "orig_rank": 3, "best_rank": 3, "worst_rank": 3})
+
+            # Boundary-tie case: C ties A at g2=1 and ties B at g1=1 -> pairwise outer envelope is [1, 3]
+            p2 = Path(tmp) / "boundary.csv"
+            p2.write_text("group,tasks,A,B,C\ng1,1,1,0,0\ng2,1,0,1,0\n", encoding="utf-8")
+            env2 = {x["model"]: x for x in audit(p2)["rank_intervals"]}
+            self.assertEqual(env2["C"], {"model": "C", "orig_rank": 3, "best_rank": 1, "worst_rank": 3})
+
+        swebench = Path(__file__).parent / "examples" / "swebench.csv"
+        uncon = audit(swebench)
+        con = audit(swebench, min_ratio=0.5, max_ratio=2.0)
+        uncon_map = {x["model"]: x for x in uncon["rank_intervals"]}
+        con_map = {x["model"]: x for x in con["rank_intervals"]}
+        for m, cu in uncon_map.items():
+            cc = con_map[m]
+            self.assertLessEqual(cu["best_rank"], cu["orig_rank"])
+            self.assertLessEqual(cu["orig_rank"], cu["worst_rank"])
+            self.assertGreaterEqual(cc["best_rank"], cu["best_rank"])
+            self.assertLessEqual(cc["worst_rank"], cu["worst_rank"])
+
+    def test_per_instance_and_paired_bootstrap(self):
+        ex = Path(__file__).parent / "examples"
+        grouped = audit(ex / "swebench.csv")
+        inst_a = audit(ex / "swebench_instances.csv", bootstrap=300, seed=42)
+        inst_b = audit(ex / "swebench_instances.csv", bootstrap=300, seed=42)
+
+        for key in ("models", "sizes", "local", "scenarios", "thresholds", "margins", "rank_intervals"):
+            self.assertEqual(inst_a[key], grouped[key])
+        self.assertIsNone(grouped["bootstrap"])
+        self.assertEqual(inst_a["bootstrap"], inst_b["bootstrap"])
+
+        boot = inst_a["bootstrap"]
+        base_scores = inst_a["scenarios"][0]["scores"]
+        for m, info in boot["models"].items():
+            lo, hi = info["ci95"]
+            self.assertLessEqual(0.0, lo)
+            self.assertLessEqual(lo, float(base_scores[m]))
+            self.assertLessEqual(float(base_scores[m]), hi)
+            self.assertLessEqual(hi, 1.0)
+            self.assertGreaterEqual(info["p_rank1"], 0.0)
+            self.assertLessEqual(info["p_rank1"], 1.0)
+
+        for a, b, d_lo, d_hi, p_gt, p_lt in boot["pairs"]:
+            self.assertLessEqual(d_lo, d_hi)
+            self.assertLessEqual(p_gt + p_lt, 1.0 + 1e-12)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            export(grouped, tmp_dir / "grp")
+            self.assertEqual(len(list((tmp_dir / "grp").glob("*.csv"))), 3)
+            export(inst_a, tmp_dir / "inst")
+            self.assertEqual(len(list((tmp_dir / "inst").glob("*.csv"))), 4)
+            self.assertTrue((tmp_dir / "inst" / "bootstrap.csv").exists())
+
+            bad1 = tmp_dir / "bad_val.csv"
+            bad1.write_text("task_id,group,A,B\nt1,g1,2,0\nt2,g2,0,1\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                audit(bad1)
+
+            bad2 = tmp_dir / "dup_id.csv"
+            bad2.write_text("task_id,group,A,B\nt1,g1,1,0\nt1,g2,0,1\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                audit(bad2)
+
+    def test_mmlu_pro_example(self):
+        r = audit(Path(__file__).parent / "examples" / "mmlu_pro.csv")
+        self.assertEqual(len(r["sizes"]), 14)
+        self.assertGreaterEqual(len(r["models"]), 6)
+        self.assertEqual(sum(r["sizes"].values()), 12002)
+        self.assertEqual(len(r["rank_intervals"]), len(r["models"]))
+
+    def test_v04_report_features(self):
+        html = (Path(__file__).parent / "report.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count("</script>"), 1)
+        for token in (
+            'id="rankIntervalSvg"',
+            'id="bootstrapCiSvg"',
+            'id="winRateSvg"',
+            "function computeRankIntervals(",
+            "function runPairedBootstrap(",
+        ):
+            self.assertIn(token, html)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -21,6 +21,7 @@ python3 -m unittest -v
 python3 mixaudit.py my_results.csv -o my-report
 python3 mixaudit.py my_results.csv -o my-report --lang en --open
 python3 mixaudit.py my_results.csv -o my-constrained --min-ratio 0.5 --max-ratio 2.0 --lock tiny_group
+python3 mixaudit.py examples/swebench_instances.csv -o my-boot --bootstrap 1000 --seed 42
 ```
 
 In Python, call `from mixaudit import audit, export, stability_curve` and then `res = audit("my_results.csv", min_ratio=0.5, max_ratio=2.0, locked=("tiny_group",)); export(res, "my-report")` (or pass `lang="en"`), and `stability_curve(res)` for exact `Fraction` values of $V(\varepsilon)$.
@@ -39,12 +40,23 @@ math,20,10,14
 
 至少两组、两个模型。每组的题数必须为正整数。每个模型列填答对数，不能填百分比或留空。所有系统必须在相同题目上评测，且每道题只属于一个组。汇总数据本身不能验证这一前提。不要把缺失结果直接当作错误。请使用可信 CSV，特别是将结果导入电子表格时。
 
+**Per-instance 0/1 CSV (enables Paired Bootstrap · 启用配对 Bootstrap)：**
+
+If you have per-question pass/fail outcomes (`0` or `1`), use `task_id,group,model1,model2,...` (or `instance_id` / `repo` / `category` / `subject`). MixAudit automatically aggregates group counts and runs `1000` paired bootstrap resamples (95% CI, `P(Rank #1)`, and pairwise win-rate matrix).
+
+```csv
+task_id,group,Alpha,Beta
+q1,code,1,1
+q2,math,0,1
+```
+
 ## Results · 输出
 
-- `index.html` — interactive offline dashboard (`中文 / EN` toggle, plus print-friendly B&W mode). 支持网页端直接拖拽/导入本地 CSV 实时计算、实时权重变化约束（下限/上限倍率与分组锁定）、自动生成中英文分析摘要与一键复制、单组滑块与多组联合微调（曲线实时联动当前配比）、排名反转热力图（可自定义分级阈值）、排名稳定性曲线 $V(\varepsilon)$、敏感性总览表，以及导出自定义权重 CSV、SVG 矢量图与 LaTeX (`booktabs`) 论文表格。
+- `index.html` — interactive offline dashboard (`中文 / EN` toggle, plus print-friendly B&W mode). 支持网页端直接拖拽/导入分组或逐题 0/1 CSV 实时计算、实时权重变化约束（下限/上限倍率与分组锁定）、可行名次区间（Rank Envelope）、配对 Bootstrap 95% 置信区间与胜率矩阵、自动生成中英文分析摘要与一键复制、单组滑块与多组联合微调、排名反转热力图、排名稳定性曲线 $V(\varepsilon)$、敏感性总览表，以及导出自定义权重 CSV、SVG 矢量图与 LaTeX (`booktabs`) 论文表格。
 - `scores.csv` — original, equal-group and leave-one-group-out scores in percent. A reversal requires opposite strict orderings. Ties in either ordering do not count.
 - `thresholds.csv` — interior ties when one group varies and other weights stay proportional. For local score gap x and pooled remaining gap y, the tie is at y/(y−x) when signs differ.
 - `margins.csv` — minimum share of total weight to move to reach a tie anywhere on the probability simplex. Each move lists source, destination and percent of total mass. A blank cost means one model leads in every group. A tie on the boundary need not allow a reversal.
+- `bootstrap.csv` — emitted for per-instance `0/1` inputs: per-model accuracy, 95% paired bootstrap CI, standard error (pp), and `P(Rank #1)`.
 
 ## What the margin measures · 最小转移量
 
@@ -64,7 +76,7 @@ Here $P$ contains all originally non-tied pairs, $R$ is its reversible subset an
 
 ## Worked example · 示例
 
-[Source submissions](examples/SOURCES.md) · [Grouped counts](examples/swebench.csv)
+[Source submissions](examples/SOURCES.md) · [SWE-bench grouped counts](examples/swebench.csv) · [SWE-bench per-instance 0/1](examples/swebench_instances.csv) · [MMLU-Pro 14-discipline counts](examples/mmlu_pro.csv)
 
 The 11 selected mini-SWE-agent submissions share 500 SWE-bench Verified tasks across 12 repositories. Giving every repository equal weight reverses six pairs. Excluding Django reverses four. This is a sensitivity study of selected runs, not a new official leaderboard.
 
