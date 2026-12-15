@@ -1,0 +1,1503 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MixAudit · 排名敏感性报告</title>
+<style>
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:#15293a;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1160px,94%);margin:auto;padding:28px 0 54px}
+nav,.line,.actions,.nav-right{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+nav{border-bottom:1px solid #d6dee4;padding-bottom:15px}
+strong{font-size:22px;letter-spacing:-.7px}
+strong span{color:#007969}
+small,p,footer{color:#586b7b}
+h1{font-size:clamp(25px,4vw,36px);margin:24px 0 4px;letter-spacing:-1px}
+h2{font-size:18px;margin:0}
+p{margin:6px 0 16px}
+section{background:#fff;border:1px solid #dde4e8;border-radius:15px;padding:21px;margin:18px 0}
+.grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px;margin-top:18px}
+.grid section{margin:0}
+.overview-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:14px}
+select,button,input[type=number]{max-width:100%;border-radius:7px;border:1px solid #cfdbe1;background:#fff;padding:7px 11px;font:inherit;font-size:13.5px;color:#18384b}
+input[type=number]{width:66px;padding:4px 7px;font-size:12.5px}
+button{cursor:pointer}
+button:hover{background:#eef7f4}
+button.primary{background:#007969;border-color:#007969;color:#fff}
+button.primary:hover{background:#006356}
+button.active-btn{background:#15293a;border-color:#15293a;color:#fff}
+button.active-btn:hover{background:#253d52}
+button.sm{padding:4px 9px;font-size:12.5px}
+input[type=range]{width:100%;margin:14px 0 4px;accent-color:#007969}
+.row{display:grid;grid-template-columns:minmax(0,1.5fr) 1fr 68px 66px;gap:10px;align-items:center;padding:8px 0;font-size:14px;border-bottom:1px solid #edf0f3}
+.row>*{min-width:0;overflow-wrap:anywhere}
+.row>:nth-last-child(-n+2){text-align:right}
+.track{height:8px;background:#ecf0f2;border-radius:8px;overflow:hidden}
+.bar{height:100%;background:#148a78;border-radius:8px}
+.neg{color:#bc4d26}
+.pos{color:#007565}
+.label{font-size:12px;color:#637686}
+.big{font-size:28px;color:#007565}
+.panel{padding:14px;background:#eef7f5;border-radius:10px;margin:14px 0}
+.panel p{margin:0}
+.tiny{font-size:13px}
+.summary-box{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;background:#fff;border:1px solid #dde4e8;border-left:4px solid #007969;border-radius:10px;padding:12px 15px;margin:12px 0 18px;font-size:13.5px}
+.summary-box p{margin:0;color:#15293a}
+#changes{max-height:165px;overflow:auto;overflow-wrap:anywhere}
+.pair{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.pair select{flex:1;min-width:min(190px,100%)}
+#answer{overflow-wrap:anywhere}
+.pill{display:inline-flex;align-items:center;gap:8px;background:#eef7f5;border:1px solid #cbe4de;color:#0f4f45;border-radius:999px;padding:4px 10px;font-size:12.5px;margin-top:10px}
+.badge{display:inline-block;padding:1px 6px;border-radius:999px;font-size:11.5px;background:#fef1ec;color:#bc4d26;border:1px solid #f6d4c8;margin-left:4px}
+.badge.ok{background:#eef7f5;color:#007565;border-color:#cbe4de}
+details{margin-top:14px;border-top:1px solid #edf0f3;padding-top:12px}
+summary{cursor:pointer;font-size:13.5px;font-weight:600;color:#18384b;user-select:none}
+.multi-list{margin-top:10px;max-height:260px;overflow:auto;padding-right:4px}
+.multi-item{padding:6px 0;border-bottom:1px solid #f2f5f7}
+.multi-item input[type=range]{margin:4px 0 0}
+.chart-wrap{margin-top:14px;border:1px solid #edf0f3;border-radius:10px;padding:10px 10px 6px;background:#fafcfd}
+.chart-wrap svg{width:100%;height:auto;display:block}
+#pairChart,#stabilitySvg{cursor:crosshair}
+#heatmapSvg{max-width:100%}
+.chart-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;margin:4px 4px 6px;color:#415566;align-items:center}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:middle;border:1px solid rgba(0,0,0,.15)}
+.thresh-bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:12.5px;color:#415566}
+.thresh-bar label{display:inline-flex;align-items:center;gap:5px}
+.chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.chip{background:#f7fafb;border:1px solid #e2eaee;border-radius:10px;padding:9px 12px}
+.chip .k{font-size:12px;color:#586b7b}
+.chip .v{font-size:18px;font-weight:700;color:#15293a}
+.chip .sub{font-size:12px;color:#586b7b}
+textarea{width:100%;min-height:190px;margin-top:12px;border:1px solid #cfdbe1;border-radius:9px;padding:11px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#15293a;background:#fafcfd;resize:vertical}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid #edf0f3;vertical-align:middle}
+th{font-size:12px;color:#637686;font-weight:600}
+td.num,th.num{text-align:right}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f5faf9}
+tbody tr.active-row{background:#eef7f5}
+.table-box{overflow-x:auto}
+@media(max-width:860px){
+  .grid,.overview-grid{grid-template-columns:1fr}
+  .chips{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid section,section{padding:15px}
+  .row{grid-template-columns:minmax(0,1fr) 65px 60px;font-size:13px;gap:5px}
+  .row>:nth-child(2){display:none}
+  .summary-box{flex-direction:column}
+}
+</style>
+<main>
+<nav>
+  <strong>Mix<span>Audit</span></strong>
+  <div class="nav-right">
+    <small id="summary"></small>
+    <button id="printBtn" class="sm" type="button"></button>
+    <button id="langBtn" class="sm" type="button"></button>
+  </div>
+</nav>
+<h1 id="titleH1"></h1>
+<p id="subtitleP"></p>
+<div id="autoSummaryBox" class="summary-box">
+  <p id="autoSummaryText"></p>
+  <button id="copySummary" class="sm" type="button" style="flex-shrink:0"></button>
+</div>
+<div class="grid">
+  <section>
+    <div class="line">
+      <h2 id="rankH2"></h2>
+      <div class="actions">
+        <select id="mode" aria-label="计分方式"></select>
+        <button id="exportCsv" type="button"></button>
+      </div>
+    </div>
+    <div class="row label"><span id="colModel"></span><span id="colBar"></span><span id="colAcc"></span><span id="colDelta"></span></div>
+    <div id="scores"></div>
+    <small id="rankHint"></small>
+  </section>
+  <section>
+    <div class="line">
+      <h2 id="groupH2"></h2>
+      <button id="reset" type="button"></button>
+    </div>
+    <p><select id="group" aria-label="选择分组"></select></p>
+    <div class="line"><b id="weight" class="big"></b><small id="origin"></small></div>
+    <input type="range" min="0" max="100" step=".01" id="slider" aria-label="分组权重">
+    <div class="line label"><span>0%</span><span>100%</span></div>
+    <div id="previewPill" class="pill" hidden>
+      <span id="previewText"></span>
+      <button id="clearPreview" class="sm" type="button"></button>
+    </div>
+    <div class="panel">
+      <b id="flips"></b>
+      <p class="tiny" id="flipsHint"></p>
+    </div>
+    <div id="changes" class="tiny"></div>
+    <p class="tiny" id="warning"></p>
+    <details id="multiDetails">
+      <summary id="multiSummary"></summary>
+      <div class="actions" style="margin-top:10px;justify-content:flex-start">
+        <button id="multiEqual" class="sm" type="button"></button>
+        <button id="multiReset" class="sm" type="button"></button>
+      </div>
+      <div id="multiList" class="multi-list"></div>
+    </details>
+  </section>
+</div>
+<section>
+  <div class="line">
+    <h2 id="pairH2"></h2>
+    <div class="actions">
+      <button id="jumpTie" class="sm primary" type="button" hidden></button>
+      <button id="previewMoves" class="sm" type="button" hidden></button>
+      <button id="exportPairSvg" class="sm" type="button"></button>
+    </div>
+  </div>
+  <div class="pair">
+    <select id="a" aria-label="模型 A"></select>
+    <button id="swapPair" class="sm" type="button" title="Swap">⇄</button>
+    <select id="b" aria-label="模型 B"></select>
+  </div>
+  <div class="chart-wrap">
+    <div class="chart-legend" id="chartLegend"></div>
+    <svg id="pairChart" viewBox="0 0 640 230" role="img" aria-label="Pairwise sensitivity curve"></svg>
+    <div class="label" id="chartHint" style="padding:2px 4px"></div>
+  </div>
+  <div class="panel" id="answer"></div>
+  <small id="pairFoot"></small>
+</section>
+<section>
+  <div class="line">
+    <div>
+      <h2 id="heatmapH2"></h2>
+      <small id="heatmapSub"></small>
+    </div>
+    <div class="actions">
+      <button id="exportHeatmapSvg" class="sm" type="button"></button>
+    </div>
+  </div>
+  <div class="thresh-bar">
+    <span id="threshLabel"></span>
+    <label>&lt; <input id="hmT1" type="number" min="0.1" max="99" step="0.5" value="2"> %</label>
+    <label>&lt; <input id="hmT2" type="number" min="0.1" max="99" step="0.5" value="5"> %</label>
+    <label>&lt; <input id="hmT3" type="number" min="0.1" max="99" step="1" value="15"> %</label>
+    <div id="heatmapLegend" class="actions" style="gap:10px"></div>
+  </div>
+  <div class="chart-wrap" style="overflow-x:auto">
+    <svg id="heatmapSvg" role="img" aria-label="Ranking reversal heatmap"></svg>
+  </div>
+</section>
+<section>
+  <div class="line">
+    <div>
+      <h2 id="stabilityH2"></h2>
+      <small id="stabilitySub"></small>
+    </div>
+    <div class="actions">
+      <button id="stabRangeBtn" class="sm" type="button"></button>
+      <button id="exportStabilitySvg" class="sm" type="button"></button>
+    </div>
+  </div>
+  <div id="stabChips" class="chips"></div>
+  <div class="chart-wrap">
+    <div class="line label" style="padding:2px 4px 6px">
+      <span id="stabReadout"></span>
+      <span id="stabHint"></span>
+    </div>
+    <svg id="stabilitySvg" viewBox="0 0 640 220" role="img" aria-label="Rank stability curve"></svg>
+  </div>
+</section>
+<section>
+  <div class="line">
+    <h2 id="overviewH2"></h2>
+    <small id="overviewSub"></small>
+  </div>
+  <div class="overview-grid">
+    <div>
+      <div class="line"><b id="groupTblTitle" class="tiny"></b></div>
+      <div class="table-box">
+        <table>
+          <thead><tr id="groupTblHead"></tr></thead>
+          <tbody id="groupTblBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div>
+      <div class="line">
+        <b id="fragileTblTitle" class="tiny"></b>
+        <button id="toggleFragile" class="sm" type="button" hidden></button>
+      </div>
+      <div class="table-box">
+        <table>
+          <thead><tr id="fragileTblHead"></tr></thead>
+          <tbody id="fragileTblBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+<section>
+  <div class="line">
+    <div>
+      <h2 id="latexH2"></h2>
+      <small id="latexSub"></small>
+    </div>
+    <div class="actions">
+      <select id="latexKind" aria-label="LaTeX table type"></select>
+      <button id="copyLatex" class="sm" type="button"></button>
+      <button id="downloadTex" class="sm" type="button"></button>
+    </div>
+  </div>
+  <textarea id="latexOut" readonly aria-label="LaTeX output"></textarea>
+</section>
+<footer class="tiny" id="footerTxt"></footer>
+</main>
+<script>
+const data = JSON.parse(/*DATA*/);
+const $ = id => document.getElementById(id);
+const {models, sizes, local, scenarios, thresholds, margins} = data;
+const groups = Object.keys(sizes).sort((a, b) => sizes[b] - sizes[a]);
+const total = Object.values(sizes).reduce((a, b) => a + b, 0);
+const base = scenarios[0].scores;
+const origWeights = Object.fromEntries(groups.map(g => [g, sizes[g] / total]));
+const equalWeights = Object.fromEntries(groups.map(g => [g, 1 / groups.length]));
+const pct = x => (100 * x).toFixed(2) + '%';
+const eps = 1e-12;
+
+let lang = data.lang === 'en' ? 'en' : 'zh';
+let weights = {...origWeights};
+let activePreview = '';
+let showAllFragile = false;
+let printMode = false;
+let stabFullRange = false;
+let stabInspectEps = null;
+const multiNodes = Object.create(null);
+
+const I18N = {
+  zh: {
+    htmlLang: 'zh-CN',
+    docTitle: 'MixAudit · 排名敏感性报告',
+    langBtn: 'EN / 中文',
+    printBtnOn: '彩色视图',
+    printBtnOff: '黑白打印',
+    summary: (t, g, m) => `${t} 道任务  /  ${g} 个分组  /  ${m} 个模型`,
+    h1: '测试集换个比例，排名会变吗？',
+    subtitle: '调整单组或多组权重，观察模型得分与排序。单组调权时，其余各组按原比例分配剩余权重。',
+    copySummary: '复制摘要',
+    copied: '已复制',
+    rankH2: '模型排名',
+    modes: ['原始占比', '各组等权', '移除选中组', '单组调权', '多组自定义'],
+    exportCsv: '导出当前 CSV',
+    colModel: '模型', colBar: '得分 · 0–100%', colAcc: '正确率', colDelta: '变化 / pp',
+    rankHint: '变化以原始分数为基准，单位为百分点。并列时保留相同名次。',
+    groupH2: '分组权重',
+    reset: '恢复原始占比',
+    groupOpt: g => `${g} · ${sizes[g]} 题`,
+    origin: w => `原占比 ${pct(w)}`,
+    clearPreview: '清除',
+    previewLabel: txt => `已应用转移预览：${txt}`,
+    flipsCount: n => `${n} 对排名反转`,
+    flipsHint: '只计两两胜负互换，排除原本并列或调整后打平。',
+    flipItem: (b, a) => `${b} 反超 ${a}`,
+    warning: list => `请留意以下小样本组（少于 10 题）：${list.map(g => `${g} (${sizes[g]})`).join('、')}`,
+    multiSummary: '全部组权重微调（多组联合）',
+    multiEqual: '全部等权',
+    multiReset: '恢复原始',
+    pairH2: '两款模型，何时打平？',
+    jumpTie: '跳到临界权重',
+    previewMoves: '预览转移方案',
+    exportSvg: '导出 SVG',
+    swapTitle: '交换模型 A / B',
+    chartHintCustom: '当前曲线基于多组自定义剩余配比（非原始比例）；点击曲线可设为该横坐标权重。',
+    chartHintOrig: '当前曲线基于原始剩余配比；点击曲线任意位置，可直接将所选分组权重设为该横坐标比例。',
+    chartModeTag: custom => custom ? '当前自定义配比' : '原始剩余配比',
+    chartOrig: '原占比',
+    chartCurr: '当前',
+    chartTie: '临界点',
+    sameModel: '请选择两个不同的模型。',
+    tieOrigPrefix: '原始分布单组临界点：',
+    tieCurrAt: (g, tw, below, above) => `当前分布单组临界点：${g} 为 ${pct(tw)} 时打平（低于 ${below} 领先，高于 ${above} 领先）。`,
+    tieCurrBoundary: (g, tw, leader) => `当前分布单组临界点：${g} 为 ${pct(tw)} 时在边界打平（其余位置 ${leader} 领先）。`,
+    tieCurrAlways: g => `当前分布下，${g} 取任意权重两者均打平。`,
+    tieCurrNone: g => `当前分布下，${g} 的权重在 0%–100% 之间变化时两者无打平点。`,
+    tieAt: (g, t, b, a) => `${g} 的权重为 ${pct(t)} 时打平。低于该值时 ${b} 领先，高于该值时 ${a} 领先。`,
+    noTie: g => `${g} 的权重在 0% 和 100% 之间变化时，两者没有严格的胜负互换。`,
+    alreadyTied: '原始得分已并列。',
+    dominant: '一方在全部组内均领先，无法通过调权打平。',
+    minTv: (c, tieOnly) => `允许多组调权时，最少转移总权重的 ${(100 * c).toFixed(4)}% 可打平。${tieOnly ? '只能打平，不能反超。' : ''}`,
+    pairFoot: '单组临界点只改变所选组的权重。最小转移量允许任意组之间重新分配权重，按总变差距离计算。两项均从原始分布出发。',
+    heatmapH2: '排名反转热力图',
+    heatmapSub: '任意两款模型打平所需的最小总权重转移量（%），点击单元格可联动上方曲线与说明。* 表示仅在边界打平。',
+    threshLabel: '分级阈值：',
+    hmLegend: (t1, t2, t3) => [`< ${t1}% 极易反转`, `${t1}–${t2}% 较易反转`, `${t2}–${t3}% 相对稳定`, `≥ ${t3}% 较稳定`, '∞ 绝对领先'],
+    stabilityH2: '排名稳定性曲线 V(ε)',
+    stabilitySub: 'V(ε) = #{d_ij < ε 且可反转} / #{原始非并列模型对}，衡量扰动预算 ε 下的可反转比例（各模型对可对应不同调权方案，非同一次调权同时反转）。',
+    stabRangeFull: '自动范围',
+    stabRangeAuto: '显示 0–100%',
+    stabHint: '点击或移动鼠标查看任意预算 ε 下的可反转比例。',
+    stabReadout: (epsPct, ratioPct, k, n) => `ε = ${epsPct.toFixed(2)}% → V(ε) = ${ratioPct.toFixed(1)}%（${k} / ${n} 对）`,
+    stabPairs: (k, n) => `${k} / ${n} 对可反转`,
+    overviewH2: '敏感性总览',
+    overviewSub: '点击任意分组或模型对可快速定位排查。',
+    groupTblTitle: '各分组影响力',
+    groupHeads: ['分组', '题数', '占比', '移除反转', '单组交点'],
+    smallBadge: '小样本',
+    fragileTblTitle: '最易反转的模型对（按最小转移量）',
+    showAll: '展开全部',
+    showTop: '只看前 10',
+    fragileHeads: ['模型对 (A vs B)', '原始分差', '最小转移', '状态'],
+    statusMap: {reversible: '可反转', tie_only: '仅打平'},
+    noFragile: '所有模型对均存在绝对优势关系，无法通过调权打平。',
+    latexH2: '论文表格导出（LaTeX）',
+    latexSub: '自动转义模型与分组名，生成可直接用于论文的 booktabs 表格。',
+    latexKinds: ['当前排名与敏感性', '最易反转模型对（Top 10）', '排名稳定性曲线 V(ε)'],
+    copyLatex: '复制 LaTeX',
+    downloadTex: '下载 .tex',
+    footer: '敏感性分析固定各组观测正确率。小样本组的权重放大后，结果可能很不稳定。此处未估计统计显著性，也不能据此预测新样本表现。所有计算均在本地进行。',
+    csvHeaderGroup: 'group', csvHeaderWeight: 'weight_pct',
+    csvHeaderRank: 'rank', csvHeaderModel: 'model', csvHeaderScore: 'score_pct', csvHeaderDelta: 'delta_pp'
+  },
+  en: {
+    htmlLang: 'en',
+    docTitle: 'MixAudit · Ranking Sensitivity Report',
+    langBtn: '中文 / EN',
+    printBtnOn: 'Color view',
+    printBtnOff: 'Print B&W',
+    summary: (t, g, m) => `${t} tasks  /  ${g} groups  /  ${m} models`,
+    h1: 'Would a different test mix flip the ranking?',
+    subtitle: 'Adjust one or multiple group weights to inspect model scores and rank reversals. Single-group mode rescales remaining groups proportionally.',
+    copySummary: 'Copy summary',
+    copied: 'Copied',
+    rankH2: 'Model Ranking',
+    modes: ['Original share', 'Equal groups', 'Omit selected group', 'Single-group slider', 'Custom multi-group'],
+    exportCsv: 'Export CSV',
+    colModel: 'Model', colBar: 'Score · 0–100%', colAcc: 'Accuracy', colDelta: 'Delta / pp',
+    rankHint: 'Delta is relative to original task-weighted scores in percentage points. Ties share the same rank.',
+    groupH2: 'Group Weights',
+    reset: 'Reset original',
+    groupOpt: g => `${g} · ${sizes[g]} tasks`,
+    origin: w => `Original ${pct(w)}`,
+    clearPreview: 'Clear',
+    previewLabel: txt => `Transfer preview: ${txt}`,
+    flipsCount: n => `${n} ranking reversal${n === 1 ? '' : 's'}`,
+    flipsHint: 'Counts strict pairwise order reversals only (excludes initial or final ties).',
+    flipItem: (b, a) => `${b} overtakes ${a}`,
+    warning: list => `Small-sample groups (< 10 tasks): ${list.map(g => `${g} (${sizes[g]})`).join(', ')}`,
+    multiSummary: 'All group weights (multi-group)',
+    multiEqual: 'Equalize all',
+    multiReset: 'Reset all',
+    pairH2: 'When do two models tie?',
+    jumpTie: 'Jump to tie weight',
+    previewMoves: 'Preview transfer',
+    exportSvg: 'Export SVG',
+    swapTitle: 'Swap Model A / B',
+    chartHintCustom: 'Curve uses the active multi-group mix for remaining groups; click anywhere to set the selected group weight.',
+    chartHintOrig: 'Curve uses original remaining-group proportions; click anywhere to set the selected group weight.',
+    chartModeTag: custom => custom ? 'Active custom mix' : 'Original mix',
+    chartOrig: 'Original',
+    chartCurr: 'Current',
+    chartTie: 'Tie',
+    sameModel: 'Please select two distinct models.',
+    tieOrigPrefix: 'Original mix threshold: ',
+    tieCurrAt: (g, tw, below, above) => `Current mix threshold: ties at ${pct(tw)} ${g} weight (below: ${below} leads; above: ${above} leads).`,
+    tieCurrBoundary: (g, tw, leader) => `Current mix threshold: boundary tie at ${pct(tw)} ${g} weight (${leader} leads elsewhere).`,
+    tieCurrAlways: g => `Current mix threshold: both models tie at every ${g} weight.`,
+    tieCurrNone: g => `Current mix threshold: no tie as ${g} varies from 0% to 100%.`,
+    tieAt: (g, t, b, a) => `Ties when ${g} weight is ${pct(t)}. Below: ${b} leads; above: ${a} leads.`,
+    noTie: g => `No strict reversal occurs as ${g} weight varies between 0% and 100%.`,
+    alreadyTied: 'Already tied under original task weights.',
+    dominant: 'One model leads in every group; no reweighting can produce a tie.',
+    minTv: (c, tieOnly) => `Across all groups, moving ${(100 * c).toFixed(4)}% of total weight reaches a tie.${tieOnly ? ' Tie on boundary only (no strict reversal).' : ''}`,
+    pairFoot: 'Single-group threshold varies only the selected group. Min TV allows redistributing mass across any groups (total variation distance from original mix).',
+    heatmapH2: 'Ranking Reversal Heatmap',
+    heatmapSub: 'Minimum total variation mass (%) to tie each pair. Click any cell to inspect that pair above. * denotes boundary tie only.',
+    threshLabel: 'Cutoffs:',
+    hmLegend: (t1, t2, t3) => [`< ${t1}% very fragile`, `${t1}–${t2}% fragile`, `${t2}–${t3}% moderate`, `≥ ${t3}% stable`, '∞ dominant'],
+    stabilityH2: 'Rank Stability Curve V(ε)',
+    stabilitySub: 'V(ε) = #{d_ij < ε, reversible} / #{non-tied pairs}, measuring the fraction of pairs reversible under mass budget ε (pairs may use different weight shifts, not necessarily simultaneous).',
+    stabRangeFull: 'Auto range',
+    stabRangeAuto: 'Show 0–100%',
+    stabHint: 'Click or hover to inspect V(ε) at any perturbation budget ε.',
+    stabReadout: (epsPct, ratioPct, k, n) => `ε = ${epsPct.toFixed(2)}% → V(ε) = ${ratioPct.toFixed(1)}% (${k} / ${n} pairs)`,
+    stabPairs: (k, n) => `${k} / ${n} pairs`,
+    overviewH2: 'Sensitivity Overview',
+    overviewSub: 'Click any group or pair row to inspect it above.',
+    groupTblTitle: 'Group Impact',
+    groupHeads: ['Group', 'Tasks', 'Share', 'Omit flips', 'Crossings'],
+    smallBadge: 'small',
+    fragileTblTitle: 'Most Fragile Pairs (by min TV)',
+    showAll: 'Show all',
+    showTop: 'Top 10',
+    fragileHeads: ['Pair (A vs B)', 'Gap (pp)', 'Min TV', 'Status'],
+    statusMap: {reversible: 'Reversible', tie_only: 'Tie only'},
+    noFragile: 'Every model pair has strict dominance across all groups.',
+    latexH2: 'Paper Export (LaTeX)',
+    latexSub: 'Escapes group and model names automatically into ready-to-paste booktabs tables.',
+    latexKinds: ['Current Ranking & Sensitivity', 'Most Fragile Pairs (Top 10)', 'Stability Curve V(ε)'],
+    copyLatex: 'Copy LaTeX',
+    downloadTex: 'Download .tex',
+    footer: 'Sensitivity analysis holds observed per-group rates fixed. Amplifying tiny groups can produce unstable rankings. No statistical significance or generalization to new tasks is inferred. Everything runs locally.',
+    csvHeaderGroup: 'group', csvHeaderWeight: 'weight_pct',
+    csvHeaderRank: 'rank', csvHeaderModel: 'model', csvHeaderScore: 'score_pct', csvHeaderDelta: 'delta_pp'
+  }
+};
+
+function add(root, txt, cls = '', tag = 'div') {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (txt !== '') el.textContent = txt;
+  root.append(el);
+  return el;
+}
+
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  return el;
+}
+
+function computeSingleWeights(g, w) {
+  const res = {};
+  const restOrig = total - sizes[g];
+  for (const h of groups) {
+    res[h] = h === g ? w : (1 - w) * (sizes[h] / restOrig);
+  }
+  return res;
+}
+
+function computeProportionalWeights(g, w) {
+  const restWeight = groups.reduce((acc, h) => h === g ? acc : acc + weights[h], 0);
+  if (restWeight <= eps) return computeSingleWeights(g, w);
+  const res = {};
+  for (const h of groups) {
+    res[h] = h === g ? w : (1 - w) * (weights[h] / restWeight);
+  }
+  return res;
+}
+
+function normalizeWeights(wMap) {
+  let sum = 0;
+  for (const g of groups) {
+    wMap[g] = Math.max(0, wMap[g] || 0);
+    sum += wMap[g];
+  }
+  if (sum <= eps) return {...origWeights};
+  for (const g of groups) wMap[g] /= sum;
+  return wMap;
+}
+
+function scoresFromWeights(wMap) {
+  const s = Object.create(null);
+  for (const m of models) {
+    let val = 0;
+    for (const g of groups) val += wMap[g] * local[g][m];
+    s[m] = val;
+  }
+  return s;
+}
+
+function otherScoresForGroup(g) {
+  const restWeight = groups.reduce((acc, h) => h === g ? acc : acc + weights[h], 0);
+  if (restWeight <= eps) {
+    return scenarios.find(x => x.name === 'omit:' + g).scores;
+  }
+  const s = Object.create(null);
+  for (const m of models) {
+    let val = 0;
+    for (const h of groups) {
+      if (h !== g) val += (weights[h] / restWeight) * local[h][m];
+    }
+    s[m] = val;
+  }
+  return s;
+}
+
+function computeActiveTie(a0, a1, b0, b1) {
+  const dx0 = a0 - b0, dx1 = a1 - b1;
+  if ((Math.abs(dx0) > eps || Math.abs(dx1) > eps) && dx0 * dx1 <= eps * eps && Math.abs(dx0 - dx1) > eps) {
+    return Math.min(1, Math.max(0, dx0 / (dx0 - dx1)));
+  }
+  return null;
+}
+
+function stabilityMetrics(epsArr = [0.01, 0.05, 0.10, 0.20]) {
+  const nonTied = margins.filter(m => m[4] !== 'already_tied');
+  const denom = nonTied.length;
+  const revCosts = nonTied
+    .filter(m => m[4] === 'reversible' && m[3] !== null)
+    .map(m => m[3])
+    .sort((x, y) => x - y);
+  const at = e => {
+    const k = revCosts.filter(c => c < e).length;
+    return {eps: e, reversible: k, ratio: denom ? k / denom : 0};
+  };
+  return {totalNonTied: denom, revCosts, points: epsArr.map(at), at};
+}
+
+function buildAutoSummary() {
+  const topGroup = groups[0];
+  const eqFlips = scenarios[1].flips.length;
+  const omitScenarios = scenarios.filter(s => s.name.startsWith('omit:'));
+  const maxOmit = omitScenarios.reduce((best, s) => s.flips.length > best.flips.length ? s : best, {name: '', flips: []});
+  const maxOmitGroup = maxOmit.name.replace(/^omit:/, '');
+  const rev = margins.filter(m => m[4] === 'reversible' && m[3] !== null).sort((x, y) => x[3] - y[3]);
+  const tieOnly = margins.filter(m => m[4] === 'tie_only' && m[3] !== null).sort((x, y) => x[3] - y[3]);
+  const dominant = margins.filter(m => m[4] === 'dominant');
+  const alreadyTied = margins.filter(m => m[4] === 'already_tied');
+  const stab = stabilityMetrics([0.05, 0.10]);
+  const v5 = stab.points[0], v10 = stab.points[1];
+  if (lang === 'zh') {
+    const basePart = `在 ${models.length} 个模型与 ${total} 道任务（${groups.length} 个分组）中，最大分组 ${topGroup} 占比 ${(100 * origWeights[topGroup]).toFixed(1)}%。将各组设为等权后共有 ${eqFlips} 对模型发生严格排名反转` +
+      (maxOmit.flips.length > 0 ? `；单组移除影响最大的是 ${maxOmitGroup}（${maxOmit.flips.length} 对反转）` : '') + '。';
+    let fragilePart;
+    if (rev.length > 0) {
+      fragilePart = `最敏感的可反转模型对为 ${rev[0][0]} 与 ${rev[0][1]}，仅需转移约 ${(100 * rev[0][3]).toFixed(4)}% 的总权重即可打平；在 5% / 10% 总权重扰动预算下，分别有 ${(100 * v5.ratio).toFixed(1)}%（${v5.reversible}/${stab.totalNonTied}）与 ${(100 * v10.ratio).toFixed(1)}%（${v10.reversible}/${stab.totalNonTied}）的原始非并列模型对存在反转可能（各对可对应不同调权方案）。`;
+    } else if (tieOnly.length > 0) {
+      const domTxt = dominant.length > 0 ? `，另有 ${dominant.length} 对始终严格领先` : '';
+      const tiedTxt = alreadyTied.length > 0 ? `、${alreadyTied.length} 对原始并列` : '';
+      fragilePart = `不存在可严格反转的模型对；有 ${tieOnly.length} 对仅可在边界打平但无法反超（最小转移量为 ${tieOnly[0][0]} vs ${tieOnly[0][1]} 的 ${(100 * tieOnly[0][3]).toFixed(4)}%）${domTxt}${tiedTxt}。`;
+    } else if (dominant.length > 0) {
+      const tiedTxt = alreadyTied.length > 0 ? `（另有 ${alreadyTied.length} 对原始成绩并列）` : '';
+      fragilePart = `全部 ${dominant.length} 对非并列模型对在所有分组中均保持一致领先关系，无法通过调权打平或反转${tiedTxt}。`;
+    } else {
+      fragilePart = `全部 ${alreadyTied.length} 对模型原始成绩均已并列。`;
+    }
+    return basePart + fragilePart;
+  }
+  const basePart = `Across ${models.length} models and ${total} tasks (${groups.length} groups), the largest group ${topGroup} accounts for ${(100 * origWeights[topGroup]).toFixed(1)}% of tasks. Equal group weighting yields ${eqFlips} strict ranking reversal${eqFlips === 1 ? '' : 's'}` +
+    (maxOmit.flips.length > 0 ? `, and omitting ${maxOmitGroup} causes the most single-group reversals (${maxOmit.flips.length})` : '') + '. ';
+  let fragilePart;
+  if (rev.length > 0) {
+    fragilePart = `The most fragile reversible pair is ${rev[0][0]} vs ${rev[0][1]} (${(100 * rev[0][3]).toFixed(4)}% min TV). Under 5% and 10% weight-shift budgets, V(5%) = ${(100 * v5.ratio).toFixed(1)}% (${v5.reversible}/${stab.totalNonTied}) and V(10%) = ${(100 * v10.ratio).toFixed(1)}% (${v10.reversible}/${stab.totalNonTied}) of non-tied pairs are individually reversible (not necessarily simultaneously).`;
+  } else if (tieOnly.length > 0) {
+    const domTxt = dominant.length > 0 ? `, ${dominant.length} strictly dominant` : '';
+    const tiedTxt = alreadyTied.length > 0 ? `, and ${alreadyTied.length} originally tied` : '';
+    fragilePart = `No pair is strictly reversible; ${tieOnly.length} pair${tieOnly.length === 1 ? ' can' : 's can'} only tie on the boundary without overtaking (smallest min TV: ${tieOnly[0][0]} vs ${tieOnly[0][1]} at ${(100 * tieOnly[0][3]).toFixed(4)}%)${domTxt}${tiedTxt}.`;
+  } else if (dominant.length > 0) {
+    const tiedTxt = alreadyTied.length > 0 ? ` (${alreadyTied.length} originally tied)` : '';
+    fragilePart = `All ${dominant.length} non-tied pair${dominant.length === 1 ? ' exhibits' : 's exhibit'} strict dominance across all groups and cannot tie or reverse${tiedTxt}.`;
+  } else {
+    fragilePart = `All ${alreadyTied.length} model pair${alreadyTied.length === 1 ? ' is' : 's are'} already tied under original task weights.`;
+  }
+  return basePart + fragilePart;
+}
+
+function copyText(text, btn, defaultLabel) {
+  const done = () => {
+    btn.textContent = I18N[lang].copied;
+    setTimeout(() => { btn.textContent = defaultLabel; }, 1400);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+}
+
+function fallbackCopy(text, cb) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.append(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch (_) {}
+  ta.remove();
+  cb();
+}
+
+function downloadSvg(svgElement, filename) {
+  const clone = svgElement.cloneNode(true);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const vb = (svgElement.getAttribute('viewBox') || '').trim().split(/\s+/).map(Number);
+  const w = vb.length === 4 ? vb[2] : Number(svgElement.getAttribute('width')) || 640;
+  const h = vb.length === 4 ? vb[3] : Number(svgElement.getAttribute('height')) || 240;
+  clone.setAttribute('width', String(w));
+  clone.setAttribute('height', String(h));
+  const bg = svgEl('rect', {x: 0, y: 0, width: w, height: h, fill: '#ffffff'});
+  const style = svgEl('style');
+  style.textContent = 'text{font-family:system-ui,-apple-system,sans-serif;}';
+  clone.insertBefore(bg, clone.firstChild);
+  clone.insertBefore(style, clone.firstChild);
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+  const blob = new Blob([xml], {type: 'image/svg+xml;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const LATEX_MAP = {
+  '\\': '\\textbackslash{}',
+  '&': '\\&',
+  '%': '\\%',
+  '$': '\\$',
+  '#': '\\#',
+  '_': '\\_',
+  '{': '\\{',
+  '}': '\\}',
+  '~': '\\textasciitilde{}',
+  '^': '\\textasciicircum{}'
+};
+
+function escapeLatex(str) {
+  return String(str).replace(/[\\&%$#_{}~^]/g, ch => LATEX_MAP[ch]);
+}
+
+function buildLatexTable(kind) {
+  const lines = ['% Requires \\usepackage{booktabs}'];
+  if (kind === 0) {
+    const s = scoresFromWeights(weights);
+    const sorted = [...models].sort((a, b) =>
+      Math.abs(s[b] - s[a]) > eps ? s[b] - s[a] : models.indexOf(a) - models.indexOf(b)
+    );
+    lines.push('\\begin{table}[t]', '\\centering', '\\begin{tabular}{rlrrr}', '\\toprule');
+    lines.push('Rank & Model & Original (\\%) & Active (\\%) & $\\Delta$ (pp) \\\\', '\\midrule');
+    let rank = 1;
+    sorted.forEach((m, i) => {
+      if (i && s[sorted[i - 1]] - s[m] > eps) rank = i + 1;
+      const orig = (100 * base[m]).toFixed(2);
+      const curr = (100 * s[m]).toFixed(2);
+      const d = 100 * (s[m] - base[m]);
+      const dStr = Math.abs(d) < 1e-9 ? '0.00' : (d > 0 ? '+' : '') + d.toFixed(2);
+      lines.push(`${rank} & ${escapeLatex(m)} & ${orig} & ${curr} & ${dStr} \\\\`);
+    });
+    lines.push('\\bottomrule', '\\end{tabular}', '\\caption{Model accuracy under original vs. active group weights.}', '\\end{table}');
+  } else if (kind === 1) {
+    const fragile = margins
+      .filter(m => m[4] === 'reversible' || m[4] === 'tie_only')
+      .slice()
+      .sort((x, y) => x[3] - y[3])
+      .slice(0, 10);
+    lines.push('\\begin{table}[t]', '\\centering', '\\begin{tabular}{llrrl}', '\\toprule');
+    lines.push('Model A & Model B & Gap (pp) & Min TV (\\%) & Status \\\\', '\\midrule');
+    fragile.forEach(([a, b, gap, cost, status]) => {
+      lines.push(`${escapeLatex(a)} & ${escapeLatex(b)} & ${(100 * gap).toFixed(2)} & ${(100 * cost).toFixed(4)} & ${escapeLatex(status)} \\\\`);
+    });
+    lines.push('\\bottomrule', '\\end{tabular}', '\\caption{Top fragile model pairs ranked by minimum total variation distance to tie.}', '\\end{table}');
+  } else {
+    const stab = stabilityMetrics([0.01, 0.02, 0.05, 0.10, 0.15, 0.20, 0.30]);
+    lines.push('\\begin{table}[t]', '\\centering', '\\begin{tabular}{rrr}', '\\toprule');
+    lines.push('Budget $\\varepsilon$ (\\%) & Reversible Pairs & $V(\\varepsilon)$ (\\%) \\\\', '\\midrule');
+    stab.points.forEach(pt => {
+      lines.push(`${(100 * pt.eps).toFixed(0)} & ${pt.reversible}/${stab.totalNonTied} & ${(100 * pt.ratio).toFixed(2)} \\\\`);
+    });
+    lines.push('\\bottomrule', '\\end{tabular}', '\\caption{Rank stability curve $V(\\varepsilon)$ across total-variation budgets.}', '\\end{table}');
+  }
+  return lines.join('\n');
+}
+
+function renderLatex() {
+  const kind = $('latexKind').selectedIndex >= 0 ? $('latexKind').selectedIndex : 0;
+  $('latexOut').value = buildLatexTable(kind);
+}
+
+function applyLabels() {
+  const t = I18N[lang];
+  document.documentElement.lang = t.htmlLang;
+  document.title = t.docTitle;
+  $('langBtn').textContent = t.langBtn;
+  $('printBtn').textContent = printMode ? t.printBtnOn : t.printBtnOff;
+  $('printBtn').classList.toggle('active-btn', printMode);
+  $('summary').textContent = t.summary(total, groups.length, models.length);
+  $('titleH1').textContent = t.h1;
+  $('subtitleP').textContent = t.subtitle;
+  $('autoSummaryText').textContent = buildAutoSummary();
+  $('copySummary').textContent = t.copySummary;
+  $('rankH2').textContent = t.rankH2;
+  $('exportCsv').textContent = t.exportCsv;
+  $('colModel').textContent = t.colModel;
+  $('colBar').textContent = t.colBar;
+  $('colAcc').textContent = t.colAcc;
+  $('colDelta').textContent = t.colDelta;
+  $('rankHint').textContent = t.rankHint;
+  $('groupH2').textContent = t.groupH2;
+  $('reset').textContent = t.reset;
+  $('clearPreview').textContent = t.clearPreview;
+  $('flipsHint').textContent = t.flipsHint;
+  $('multiSummary').textContent = t.multiSummary;
+  $('multiEqual').textContent = t.multiEqual;
+  $('multiReset').textContent = t.multiReset;
+  $('pairH2').textContent = t.pairH2;
+  $('jumpTie').textContent = t.jumpTie;
+  $('previewMoves').textContent = t.previewMoves;
+  $('exportPairSvg').textContent = t.exportSvg;
+  $('swapPair').title = t.swapTitle;
+  $('pairFoot').textContent = t.pairFoot;
+  $('heatmapH2').textContent = t.heatmapH2;
+  $('heatmapSub').textContent = t.heatmapSub;
+  $('exportHeatmapSvg').textContent = t.exportSvg;
+  $('threshLabel').textContent = t.threshLabel;
+  $('stabilityH2').textContent = t.stabilityH2;
+  $('stabilitySub').textContent = t.stabilitySub;
+  $('stabRangeBtn').textContent = stabFullRange ? t.stabRangeFull : t.stabRangeAuto;
+  $('exportStabilitySvg').textContent = t.exportSvg;
+  $('stabHint').textContent = t.stabHint;
+  $('overviewH2').textContent = t.overviewH2;
+  $('overviewSub').textContent = t.overviewSub;
+  $('groupTblTitle').textContent = t.groupTblTitle;
+  $('fragileTblTitle').textContent = t.fragileTblTitle;
+  $('latexH2').textContent = t.latexH2;
+  $('latexSub').textContent = t.latexSub;
+  $('copyLatex').textContent = t.copyLatex;
+  $('downloadTex').textContent = t.downloadTex;
+  $('footerTxt').textContent = t.footer;
+
+  const prevMode = $('mode').selectedIndex >= 0 ? $('mode').selectedIndex : 0;
+  $('mode').replaceChildren();
+  t.modes.forEach(lbl => $('mode').add(new Option(lbl, lbl)));
+  $('mode').selectedIndex = prevMode;
+
+  const prevLatex = $('latexKind').selectedIndex >= 0 ? $('latexKind').selectedIndex : 0;
+  $('latexKind').replaceChildren();
+  t.latexKinds.forEach(lbl => $('latexKind').add(new Option(lbl, lbl)));
+  $('latexKind').selectedIndex = prevLatex;
+
+  const prevGroup = $('group').value || groups[0];
+  $('group').replaceChildren();
+  for (const g of groups) $('group').add(new Option(t.groupOpt(g), g));
+  $('group').value = prevGroup;
+
+  const small = groups.filter(g => sizes[g] < 10);
+  $('warning').textContent = small.length ? t.warning(small) : '';
+
+  const gHead = $('groupTblHead');
+  gHead.replaceChildren();
+  t.groupHeads.forEach((h, i) => add(gHead, h, i > 0 ? 'num' : '', 'th'));
+
+  const fHead = $('fragileTblHead');
+  fHead.replaceChildren();
+  t.fragileHeads.forEach((h, i) => add(fHead, h, i === 1 || i === 2 ? 'num' : '', 'th'));
+}
+
+function populateModels() {
+  for (const m of models) {
+    for (const id of ['a', 'b']) $(id).add(new Option(m, m));
+  }
+  const initial = thresholds
+    .filter(x => x[0] === groups[0] && Math.abs(x[1] - x[2]) > eps)
+    .sort((a, b) => Math.abs(a[2] - a[1]) - Math.abs(b[2] - b[1]))[0];
+  $('a').value = initial ? initial[3] : models[0];
+  $('b').value = initial ? initial[4] : models[1];
+}
+
+function initMultiSliders() {
+  const list = $('multiList');
+  list.replaceChildren();
+  for (const g of groups) {
+    const item = add(list, '', 'multi-item');
+    const row = add(item, '', 'line');
+    add(row, `${g} (${sizes[g]})`, 'tiny', 'span');
+    const pctEl = add(row, pct(weights[g]), 'tiny', 'span');
+    const inp = document.createElement('input');
+    inp.type = 'range';
+    inp.min = '0';
+    inp.max = '100';
+    inp.step = '0.01';
+    inp.value = (weights[g] * 100).toFixed(2);
+    inp.setAttribute('aria-label', g);
+    inp.oninput = () => {
+      activePreview = '';
+      const newVal = Math.min(1, Math.max(0, Number(inp.value) / 100));
+      const others = groups.filter(h => h !== g);
+      const otherSum = others.reduce((acc, h) => acc + weights[h], 0);
+      const next = {...weights, [g]: newVal};
+      if (otherSum > eps) {
+        const scale = (1 - newVal) / otherSum;
+        for (const h of others) next[h] *= scale;
+      } else {
+        const origRest = total - sizes[g];
+        for (const h of others) next[h] = (1 - newVal) * (sizes[h] / origRest);
+      }
+      weights = normalizeWeights(next);
+      $('mode').selectedIndex = 4;
+      render(false, g);
+    };
+    item.append(inp);
+    multiNodes[g] = {inp, pctEl};
+  }
+}
+
+function syncMultiSliders(skipGroup = null) {
+  for (const g of groups) {
+    const node = multiNodes[g];
+    if (!node) continue;
+    node.pctEl.textContent = pct(weights[g]);
+    if (g !== skipGroup) {
+      node.inp.value = (weights[g] * 100).toFixed(2);
+    }
+  }
+}
+
+function renderChart(a, b, g) {
+  const svg = $('pairChart');
+  const legend = $('chartLegend');
+  svg.replaceChildren();
+  legend.replaceChildren();
+  const t = I18N[lang];
+
+  if (a === b) {
+    svg.style.display = 'none';
+    $('chartHint').style.display = 'none';
+    return null;
+  }
+  svg.style.display = 'block';
+  $('chartHint').style.display = 'block';
+
+  const mode = $('mode').selectedIndex;
+  const isCustomMix = mode === 1 || mode === 4;
+  $('chartHint').textContent = isCustomMix ? t.chartHintCustom : t.chartHintOrig;
+
+  const otherS = isCustomMix
+    ? otherScoresForGroup(g)
+    : scenarios.find(x => x.name === 'omit:' + g).scores;
+  const a0 = otherS[a], a1 = local[g][a];
+  const b0 = otherS[b], b1 = local[g][b];
+  const activeTie = computeActiveTie(a0, a1, b0, b1);
+
+  const vals = [a0, a1, b0, b1];
+  let yMin = Math.min(...vals), yMax = Math.max(...vals);
+  const span = Math.max(yMax - yMin, 0.04);
+  yMin = Math.max(0, yMin - span * 0.16);
+  yMax = Math.min(1, yMax + span * 0.16);
+  if (yMax - yMin < 0.02) {
+    yMin = Math.max(0, yMin - 0.02);
+    yMax = Math.min(1, yMax + 0.02);
+  }
+
+  const colA = printMode ? '#111111' : '#007969';
+  const colB = printMode ? '#555555' : '#bc4d26';
+  const colOrig = printMode ? '#777777' : '#8a9aa8';
+  const colCurr = printMode ? '#000000' : '#15293a';
+  const colGrid = printMode ? '#e2e2e2' : '#e6edf1';
+
+  const W = 640, H = 230, pad = {l: 50, r: 18, t: 18, b: 32};
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const X = w => pad.l + w * pw;
+  const Y = v => pad.t + (1 - (v - yMin) / (yMax - yMin)) * ph;
+
+  const addLeg = (color, label, dashed = false) => {
+    const spanEl = add(legend, '', '');
+    const dot = add(spanEl, '', 'dot', 'span');
+    dot.style.background = dashed && printMode ? 'transparent' : color;
+    if (dashed && printMode) dot.style.border = '2px dashed #555';
+    spanEl.append(document.createTextNode(label));
+  };
+  addLeg(colA, a, false);
+  addLeg(colB, b, true);
+  addLeg(colOrig, `${t.chartOrig} (${pct(origWeights[g])})`);
+  addLeg(colCurr, `${t.chartCurr} (${pct(weights[g])})`);
+  add(legend, t.chartModeTag(isCustomMix), 'badge ok', 'span');
+
+  for (let i = 0; i <= 4; i++) {
+    const v = yMin + (i / 4) * (yMax - yMin);
+    const y = Y(v);
+    svg.append(svgEl('line', {x1: pad.l, y1: y, x2: W - pad.r, y2: y, stroke: colGrid, 'stroke-width': 1}));
+    const lbl = svgEl('text', {x: pad.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#555'});
+    lbl.textContent = (100 * v).toFixed(1) + '%';
+    svg.append(lbl);
+  }
+
+  [0, 0.25, 0.5, 0.75, 1].forEach(w => {
+    const x = X(w);
+    svg.append(svgEl('line', {x1: x, y1: pad.t, x2: x, y2: H - pad.b, stroke: '#f0f4f7', 'stroke-width': 1}));
+    const lbl = svgEl('text', {x, y: H - 10, 'text-anchor': 'middle', 'font-size': 11, fill: '#555'});
+    lbl.textContent = Math.round(w * 100) + '%';
+    svg.append(lbl);
+  });
+
+  svg.append(svgEl('rect', {x: pad.l, y: pad.t, width: pw, height: ph, fill: 'none', stroke: '#cfdbe1', 'stroke-width': 1}));
+
+  const origX = X(origWeights[g]);
+  svg.append(svgEl('line', {x1: origX, y1: pad.t, x2: origX, y2: H - pad.b, stroke: colOrig, 'stroke-dasharray': '4 3', 'stroke-width': 1.3}));
+
+  const currX = X(weights[g]);
+  svg.append(svgEl('line', {x1: currX, y1: pad.t, x2: currX, y2: H - pad.b, stroke: colCurr, 'stroke-width': 1.6, opacity: 0.65}));
+
+  svg.append(svgEl('line', {x1: X(0), y1: Y(a0), x2: X(1), y2: Y(a1), stroke: colA, 'stroke-width': 2.5}));
+  const lineBAttrs = {x1: X(0), y1: Y(b0), x2: X(1), y2: Y(b1), stroke: colB, 'stroke-width': 2.5};
+  if (printMode) lineBAttrs['stroke-dasharray'] = '6 4';
+  svg.append(svgEl('line', lineBAttrs));
+
+  if (activeTie !== null) {
+    const tv = (1 - activeTie) * a0 + activeTie * a1;
+    const tx = X(activeTie), ty = Y(tv);
+    svg.append(svgEl('circle', {cx: tx, cy: ty, r: 5, fill: '#fff', stroke: colCurr, 'stroke-width': 2.2}));
+    const anchor = activeTie > 0.72 ? 'end' : 'start';
+    const dx = activeTie > 0.72 ? -8 : 8;
+    const tag = svgEl('text', {x: tx + dx, y: Math.max(pad.t + 12, ty - 8), 'text-anchor': anchor, 'font-size': 11.5, 'font-weight': 600, fill: colCurr});
+    tag.textContent = `${t.chartTie} ${pct(activeTie)}`;
+    svg.append(tag);
+  }
+  return {activeTie, a0, a1, b0, b1, isCustomMix};
+}
+
+function pair() {
+  const a = $('a').value, b = $('b').value, g = $('group').value, out = $('answer');
+  const t = I18N[lang];
+  out.replaceChildren();
+  const jumpBtn = $('jumpTie');
+  const prevBtn = $('previewMoves');
+  jumpBtn.hidden = true;
+  prevBtn.hidden = true;
+
+  if (a === b) {
+    add(out, t.sameModel);
+    renderChart(a, b, g);
+    return;
+  }
+
+  const info = renderChart(a, b, g);
+  const activeTie = info ? info.activeTie : null;
+  const match = (x, y) => (x === a && y === b) || (x === b && y === a);
+  const thr = thresholds.find(x => x[0] === g && match(x[3], x[4]));
+  if (info && info.isCustomMix) {
+    add(out, t.tieOrigPrefix + (thr ? t.tieAt(g, thr[2], thr[3], thr[4]) : t.noTie(g)));
+    const dx0 = info.a0 - info.b0, dx1 = info.a1 - info.b1;
+    if (Math.abs(dx0) <= eps && Math.abs(dx1) <= eps) {
+      add(out, t.tieCurrAlways(g));
+    } else if (activeTie !== null) {
+      if (activeTie > eps && activeTie < 1 - eps) {
+        add(out, t.tieCurrAt(g, activeTie, dx0 > 0 ? a : b, dx1 > 0 ? a : b));
+      } else {
+        add(out, t.tieCurrBoundary(g, activeTie, dx0 + dx1 > 0 ? a : b));
+      }
+    } else {
+      add(out, t.tieCurrNone(g));
+    }
+  } else {
+    add(out, thr ? t.tieAt(g, thr[2], thr[3], thr[4]) : t.noTie(g));
+  }
+
+  const [, , , c, status, moves] = margins.find(x => match(x[0], x[1]));
+  add(out, status === 'already_tied'
+    ? t.alreadyTied
+    : status === 'dominant'
+      ? t.dominant
+      : t.minTv(c, status === 'tie_only'));
+  for (const [from, to, x] of moves) {
+    add(out, `${from} → ${to}　${(100 * x).toFixed(4)}%`, 'tiny');
+  }
+
+  const mode = $('mode').selectedIndex;
+  const isCustomMix = mode === 1 || mode === 4;
+  const jumpTarget = isCustomMix ? activeTie : (thr ? thr[2] : activeTie);
+  if (jumpTarget !== null) {
+    jumpBtn.hidden = false;
+    jumpBtn.onclick = () => {
+      activePreview = '';
+      if ($('mode').selectedIndex === 1 || $('mode').selectedIndex === 4) {
+        $('mode').selectedIndex = 4;
+        weights = computeProportionalWeights(g, jumpTarget);
+      } else {
+        $('mode').selectedIndex = 3;
+        weights = computeSingleWeights(g, jumpTarget);
+      }
+      render(false);
+    };
+  }
+  if (moves && moves.length) {
+    prevBtn.hidden = false;
+    prevBtn.onclick = () => {
+      const next = {...origWeights};
+      for (const [from, to, amt] of moves) {
+        next[from] = Math.max(0, next[from] - amt);
+        next[to] = (next[to] || 0) + amt;
+      }
+      weights = normalizeWeights(next);
+      activePreview = `${a} vs ${b} (${(100 * c).toFixed(2)}%)`;
+      $('mode').selectedIndex = 4;
+      $('multiDetails').open = true;
+      render(false);
+    };
+  }
+}
+
+function getHeatmapCutoffs() {
+  const raw = [Number($('hmT1').value), Number($('hmT2').value), Number($('hmT3').value)]
+    .map((v, i) => (Number.isFinite(v) && v > 0 ? v : [2, 5, 15][i]))
+    .sort((x, y) => x - y);
+  return raw;
+}
+
+function heatmapStyle(costPct, status) {
+  const [t1, t2, t3] = getHeatmapCutoffs();
+  if (status === 'dominant') {
+    return printMode ? {fill: '#f7f7f7', text: '#666666'} : {fill: '#f2f5f7', text: '#6b7c8a'};
+  }
+  const v = status === 'already_tied' ? 0 : costPct;
+  if (printMode) {
+    if (v < t1) return {fill: '#333333', text: '#ffffff'};
+    if (v < t2) return {fill: '#6e6e6e', text: '#ffffff'};
+    if (v < t3) return {fill: '#bdbdbd', text: '#111111'};
+    return {fill: '#eaeaea', text: '#111111'};
+  }
+  if (v < t1) return {fill: '#f8d7da', text: '#7a1c24'};
+  if (v < t2) return {fill: '#ffe5cc', text: '#8a4100'};
+  if (v < t3) return {fill: '#fff3cd', text: '#735700'};
+  return {fill: '#d8f0e8', text: '#0b5245'};
+}
+
+function renderHeatmap() {
+  const t = I18N[lang];
+  const [t1, t2, t3] = getHeatmapCutoffs();
+  const leg = $('heatmapLegend');
+  leg.replaceChildren();
+  const swatches = [
+    heatmapStyle(0, 'reversible'),
+    heatmapStyle((t1 + t2) / 2, 'reversible'),
+    heatmapStyle((t2 + t3) / 2, 'reversible'),
+    heatmapStyle(t3 + 1, 'reversible'),
+    heatmapStyle(null, 'dominant')
+  ];
+  t.hmLegend(t1, t2, t3).forEach((lbl, i) => {
+    const item = add(leg, '', '');
+    const sw = add(item, '', 'swatch', 'span');
+    sw.style.background = swatches[i].fill;
+    item.append(document.createTextNode(lbl));
+  });
+
+  const pairMap = Object.create(null);
+  for (const row of margins) {
+    pairMap[row[0] + '\0' + row[1]] = row;
+    pairMap[row[1] + '\0' + row[0]] = row;
+  }
+
+  const n = models.length;
+  const maxNameLen = Math.max(...models.map(m => m.length), 6);
+  const leftPad = Math.min(200, Math.max(82, maxNameLen * 7.1 + 14));
+  const topPad = Math.min(155, Math.max(70, maxNameLen * 4.9 + 18));
+  const cell = n <= 6 ? 56 : n <= 12 ? 44 : 36;
+  const rightPad = 26, bottomPad = 14;
+  const W = leftPad + n * cell + rightPad;
+  const H = topPad + n * cell + bottomPad;
+
+  const svg = $('heatmapSvg');
+  svg.replaceChildren();
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.style.minWidth = Math.min(W, 560) + 'px';
+
+  const curA = $('a').value, curB = $('b').value;
+  models.forEach((m, i) => {
+    const rx = leftPad - 8, ry = topPad + i * cell + cell / 2 + 4;
+    const rLbl = svgEl('text', {x: rx, y: ry, 'text-anchor': 'end', 'font-size': 11, fill: '#15293a'});
+    rLbl.textContent = m;
+    svg.append(rLbl);
+
+    const cx = leftPad + i * cell + cell / 2, cy = topPad - 8;
+    const cLbl = svgEl('text', {
+      x: cx, y: cy, 'text-anchor': 'start', 'font-size': 11, fill: '#15293a',
+      transform: `rotate(-38 ${cx} ${cy})`
+    });
+    cLbl.textContent = m;
+    svg.append(cLbl);
+  });
+
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const x = leftPad + j * cell, y = topPad + i * cell;
+      if (i === j) {
+        svg.append(svgEl('rect', {x, y, width: cell, height: cell, fill: '#f8fafb', stroke: '#ffffff', 'stroke-width': 1.5}));
+        const tx = svgEl('text', {x: x + cell / 2, y: y + cell / 2 + 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#9aa8b4'});
+        tx.textContent = '—';
+        svg.append(tx);
+        continue;
+      }
+      const row = pairMap[models[i] + '\0' + models[j]];
+      const [, , gap, cost, status] = row;
+      const costPct = cost === null ? null : 100 * cost;
+      const st = heatmapStyle(costPct, status);
+      const isActive = (models[i] === curA && models[j] === curB) || (models[i] === curB && models[j] === curA);
+
+      const gCell = svgEl('g', {style: 'cursor:pointer'});
+      const rect = svgEl('rect', {
+        x, y, width: cell, height: cell, fill: st.fill,
+        stroke: isActive ? '#15293a' : '#ffffff',
+        'stroke-width': isActive ? 2.2 : 1.5
+      });
+      gCell.append(rect);
+
+      let txt = '∞';
+      if (status === 'already_tied') txt = '0%';
+      else if (costPct !== null) {
+        txt = (costPct < 1 ? costPct.toFixed(2) : costPct.toFixed(1)) + '%';
+        if (status === 'tie_only') txt += '*';
+      }
+      const tx = svgEl('text', {
+        x: x + cell / 2, y: y + cell / 2 + 4, 'text-anchor': 'middle',
+        'font-size': cell < 40 ? 9.5 : 10.5, 'font-weight': 600, fill: st.text
+      });
+      tx.textContent = txt;
+      gCell.append(tx);
+
+      const title = svgEl('title');
+      title.textContent = `${row[0]} vs ${row[1]} | gap: ${(100 * gap).toFixed(2)} pp | min TV: ${costPct === null ? '∞' : costPct.toFixed(4) + '%'} (${status})`;
+      gCell.append(title);
+
+      gCell.onclick = () => {
+        $('a').value = models[i];
+        $('b').value = models[j];
+        pair();
+        renderOverviewTables();
+        renderHeatmap();
+        $('pairH2').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+      };
+      svg.append(gCell);
+    }
+  }
+}
+
+function renderStabilityCurve() {
+  const t = I18N[lang];
+  const stab = stabilityMetrics([0.01, 0.05, 0.10, 0.20]);
+  const chips = $('stabChips');
+  chips.replaceChildren();
+  stab.points.forEach(pt => {
+    const c = add(chips, '', 'chip');
+    add(c, `ε = ${Math.round(100 * pt.eps)}%`, 'k');
+    add(c, `${(100 * pt.ratio).toFixed(1)}%`, 'v');
+    add(c, t.stabPairs(pt.reversible, stab.totalNonTied), 'sub');
+  });
+
+  const maxCost = stab.revCosts.length ? stab.revCosts[stab.revCosts.length - 1] : 0.2;
+  const xMax = stabFullRange ? 1 : Math.min(1, Math.max(0.25, Math.ceil(maxCost * 20) / 20 + 0.05));
+  const defaultEps = Math.min(0.05, xMax);
+  const activeEps = stabInspectEps === null ? defaultEps : Math.min(xMax, Math.max(0, stabInspectEps));
+  const activePt = stab.at(activeEps);
+  $('stabReadout').textContent = t.stabReadout(100 * activeEps, 100 * activePt.ratio, activePt.reversible, stab.totalNonTied);
+
+  const svg = $('stabilitySvg');
+  svg.replaceChildren();
+  const W = 640, H = 220, pad = {l: 48, r: 20, t: 18, b: 34};
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const X = e => pad.l + (e / xMax) * pw;
+  const Y = r => pad.t + (1 - r) * ph;
+
+  const colLine = printMode ? '#111111' : '#007969';
+  const colFill = printMode ? '#e6e6e6' : '#dff2ee';
+  const colGrid = printMode ? '#e2e2e2' : '#e6edf1';
+
+  for (let i = 0; i <= 4; i++) {
+    const r = i / 4, y = Y(r);
+    svg.append(svgEl('line', {x1: pad.l, y1: y, x2: W - pad.r, y2: y, stroke: colGrid, 'stroke-width': 1}));
+    const lbl = svgEl('text', {x: pad.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#555'});
+    lbl.textContent = Math.round(r * 100) + '%';
+    svg.append(lbl);
+  }
+
+  for (let i = 0; i <= 5; i++) {
+    const e = (i / 5) * xMax, x = X(e);
+    svg.append(svgEl('line', {x1: x, y1: pad.t, x2: x, y2: H - pad.b, stroke: '#f0f4f7', 'stroke-width': 1}));
+    const lbl = svgEl('text', {x, y: H - 10, 'text-anchor': 'middle', 'font-size': 11, fill: '#555'});
+    lbl.textContent = (100 * e).toFixed(xMax <= 0.3 ? 1 : 0) + '%';
+    svg.append(lbl);
+  }
+
+  // Build step path for V(ε): jump occurs at ε > d_ij (since d_ij < ε)
+  const pts = [[X(0), Y(0)]];
+  let count = 0;
+  const denom = stab.totalNonTied || 1;
+  for (const c of stab.revCosts) {
+    if (c >= xMax) break;
+    const x = X(c);
+    pts.push([x, Y(count / denom)]);
+    count += 1;
+    pts.push([x, Y(count / denom)]);
+  }
+  const endY = Y(count / denom);
+  pts.push([X(xMax), endY]);
+
+  const pathD = pts.map(([x, y], idx) => (idx === 0 ? `M ${x} ${y}` : `L ${x} ${y}`)).join(' ');
+  const areaD = `${pathD} L ${X(xMax)} ${Y(0)} Z`;
+  svg.append(svgEl('path', {d: areaD, fill: colFill}));
+  svg.append(svgEl('path', {d: pathD, fill: 'none', stroke: colLine, 'stroke-width': 2.5}));
+  svg.append(svgEl('rect', {x: pad.l, y: pad.t, width: pw, height: ph, fill: 'none', stroke: '#cfdbe1', 'stroke-width': 1}));
+
+  const ix = X(activeEps), iy = Y(activePt.ratio);
+  svg.append(svgEl('line', {x1: ix, y1: pad.t, x2: ix, y2: H - pad.b, stroke: '#15293a', 'stroke-dasharray': '4 3', 'stroke-width': 1.3}));
+  svg.append(svgEl('circle', {cx: ix, cy: iy, r: 4.5, fill: '#fff', stroke: colLine, 'stroke-width': 2.2}));
+
+  svg.onmousemove = ev => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const sx = ((ev.clientX - rect.left) / rect.width) * W;
+    stabInspectEps = Math.min(xMax, Math.max(0, ((sx - pad.l) / pw) * xMax));
+    renderStabilityCurve();
+  };
+  svg.onclick = svg.onmousemove;
+}
+
+function renderOverviewTables() {
+  const t = I18N[lang];
+  const gSel = $('group').value;
+  const gBody = $('groupTblBody');
+  gBody.replaceChildren();
+
+  for (const g of groups) {
+    const tr = add(gBody, '', g === gSel ? 'active-row' : '', 'tr');
+    add(tr, g, '', 'td');
+    const tdN = add(tr, String(sizes[g]), 'num', 'td');
+    if (sizes[g] < 10) add(tdN, t.smallBadge, 'badge', 'span');
+    add(tr, pct(origWeights[g]), 'num', 'td');
+    const sc = scenarios.find(x => x.name === 'omit:' + g);
+    add(tr, String(sc ? sc.flips.length : 0), 'num', 'td');
+    const crossCount = thresholds.filter(x => x[0] === g).length;
+    add(tr, String(crossCount), 'num', 'td');
+    tr.onclick = () => {
+      $('group').value = g;
+      activePreview = '';
+      if ($('mode').selectedIndex === 4) $('mode').selectedIndex = 3;
+      render(false);
+    };
+  }
+
+  const fragile = margins
+    .filter(m => m[4] === 'reversible' || m[4] === 'tie_only')
+    .slice()
+    .sort((x, y) => x[3] - y[3]);
+
+  const fBody = $('fragileTblBody');
+  fBody.replaceChildren();
+  const toggleBtn = $('toggleFragile');
+  if (fragile.length > 10) {
+    toggleBtn.hidden = false;
+    toggleBtn.textContent = showAllFragile ? t.showTop : `${t.showAll} (${fragile.length})`;
+  } else {
+    toggleBtn.hidden = true;
+  }
+
+  if (!fragile.length) {
+    const tr = add(fBody, '', '', 'tr');
+    const td = add(tr, t.noFragile, 'tiny', 'td');
+    td.colSpan = 4;
+    return;
+  }
+
+  const shown = showAllFragile ? fragile : fragile.slice(0, 10);
+  const curA = $('a').value, curB = $('b').value;
+  for (const [a, b, gap, cost, status] of shown) {
+    const isSel = (a === curA && b === curB) || (a === curB && b === curA);
+    const tr = add(fBody, '', isSel ? 'active-row' : '', 'tr');
+    add(tr, `${a} vs ${b}`, '', 'td');
+    add(tr, (100 * gap).toFixed(2), 'num', 'td');
+    add(tr, (100 * cost).toFixed(2) + '%', 'num', 'td');
+    const tdSt = add(tr, '', '', 'td');
+    add(tdSt, t.statusMap[status] || status, status === 'reversible' ? 'badge' : 'badge ok', 'span');
+    tr.onclick = () => {
+      $('a').value = a;
+      $('b').value = b;
+      pair();
+      renderOverviewTables();
+      renderHeatmap();
+      $('pairH2').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    };
+  }
+}
+
+function render(fromSlider = false, skipMultiGroup = null) {
+  const t = I18N[lang];
+  const g = $('group').value;
+  const mode = $('mode').selectedIndex;
+  const orig = origWeights[g];
+
+  if (mode === 0) {
+    weights = {...origWeights};
+    activePreview = '';
+  } else if (mode === 1) {
+    weights = {...equalWeights};
+    activePreview = '';
+  } else if (mode === 2) {
+    weights = computeSingleWeights(g, 0);
+    activePreview = '';
+  } else if (mode === 3 && fromSlider) {
+    weights = computeSingleWeights(g, Number($('slider').value) / 100);
+    activePreview = '';
+  } else if (mode === 3 && !fromSlider && !activePreview) {
+    weights = computeSingleWeights(g, weights[g]);
+  }
+
+  const w = weights[g];
+  $('weight').textContent = pct(w);
+  $('origin').textContent = t.origin(orig);
+  if (!fromSlider) $('slider').value = (w * 100).toFixed(2);
+
+  if (activePreview) {
+    $('previewPill').hidden = false;
+    $('previewText').textContent = t.previewLabel(activePreview);
+  } else {
+    $('previewPill').hidden = true;
+  }
+
+  const s = mode === 0 ? base : mode === 1 ? scenarios[1].scores : scoresFromWeights(weights);
+  const sorted = [...models].sort((a, b) =>
+    Math.abs(s[b] - s[a]) > eps ? s[b] - s[a] : models.indexOf(a) - models.indexOf(b)
+  );
+
+  $('scores').replaceChildren();
+  let rank = 1;
+  sorted.forEach((m, i) => {
+    if (i && s[sorted[i - 1]] - s[m] > eps) rank = i + 1;
+    const row = add($('scores'), '', 'row');
+    const d = s[m] - base[m];
+    add(row, `${rank}. ${m}`);
+    add(add(row, '', 'track'), '', 'bar').style.width = pct(s[m]);
+    add(row, pct(s[m]));
+    add(row, Math.abs(d) < eps ? '—' : (d > 0 ? '+' : '') + (100 * d).toFixed(2), d > eps ? 'pos' : d < -eps ? 'neg' : '');
+  });
+
+  const changes = $('changes');
+  changes.replaceChildren();
+  for (const [a, b, gap] of margins) {
+    if (gap > 0 && s[b] - s[a] > eps) add(changes, t.flipItem(b, a));
+  }
+  $('flips').textContent = t.flipsCount(changes.childElementCount);
+
+  syncMultiSliders(skipMultiGroup);
+  pair();
+  renderOverviewTables();
+  renderHeatmap();
+  renderStabilityCurve();
+  renderLatex();
+}
+
+function downloadCurrentCsv() {
+  const t = I18N[lang];
+  const s = scoresFromWeights(weights);
+  const sorted = [...models].sort((a, b) =>
+    Math.abs(s[b] - s[a]) > eps ? s[b] - s[a] : models.indexOf(a) - models.indexOf(b)
+  );
+  const esc = v => {
+    const str = String(v);
+    return /[",\n\r]/.test(str) ? '"' + str.replace(/"/g, '""') + '"' : str;
+  };
+  const lines = [[t.csvHeaderRank, t.csvHeaderModel, t.csvHeaderScore, t.csvHeaderDelta].join(',')];
+  let rank = 1;
+  sorted.forEach((m, i) => {
+    if (i && s[sorted[i - 1]] - s[m] > eps) rank = i + 1;
+    lines.push([rank, esc(m), (100 * s[m]).toFixed(6), (100 * (s[m] - base[m])).toFixed(6)].join(','));
+  });
+  lines.push('');
+  lines.push([t.csvHeaderGroup, t.csvHeaderWeight].join(','));
+  for (const g of groups) {
+    lines.push([esc(g), (100 * weights[g]).toFixed(6)].join(','));
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\n')], {type: 'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'mixaudit-custom-scores.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Wire events
+populateModels();
+initMultiSliders();
+applyLabels();
+$('mode').selectedIndex = 0;
+
+$('langBtn').onclick = () => {
+  lang = lang === 'zh' ? 'en' : 'zh';
+  applyLabels();
+  render(false);
+};
+$('printBtn').onclick = () => {
+  printMode = !printMode;
+  applyLabels();
+  render(false);
+};
+$('copySummary').onclick = () => copyText($('autoSummaryText').textContent, $('copySummary'), I18N[lang].copySummary);
+$('mode').onchange = () => {
+  if ($('mode').selectedIndex !== 4) activePreview = '';
+  render(false);
+};
+$('group').onchange = () => {
+  if ($('mode').selectedIndex === 3) {
+    weights = {...origWeights};
+  }
+  render(false);
+};
+$('reset').onclick = $('multiReset').onclick = $('clearPreview').onclick = () => {
+  activePreview = '';
+  weights = {...origWeights};
+  $('mode').selectedIndex = 0;
+  render(false);
+};
+$('multiEqual').onclick = () => {
+  activePreview = '';
+  weights = {...equalWeights};
+  $('mode').selectedIndex = 1;
+  render(false);
+};
+$('slider').oninput = () => {
+  activePreview = '';
+  $('mode').selectedIndex = 3;
+  render(true);
+};
+$('a').onchange = $('b').onchange = () => {
+  pair();
+  renderOverviewTables();
+  renderHeatmap();
+};
+$('swapPair').onclick = () => {
+  const a = $('a').value;
+  $('a').value = $('b').value;
+  $('b').value = a;
+  pair();
+  renderOverviewTables();
+  renderHeatmap();
+};
+$('toggleFragile').onclick = () => {
+  showAllFragile = !showAllFragile;
+  renderOverviewTables();
+};
+$('hmT1').oninput = $('hmT2').oninput = $('hmT3').oninput = renderHeatmap;
+$('stabRangeBtn').onclick = () => {
+  stabFullRange = !stabFullRange;
+  $('stabRangeBtn').textContent = stabFullRange ? I18N[lang].stabRangeFull : I18N[lang].stabRangeAuto;
+  renderStabilityCurve();
+};
+$('exportPairSvg').onclick = () => downloadSvg($('pairChart'), 'mixaudit-sensitivity-curve.svg');
+$('exportHeatmapSvg').onclick = () => downloadSvg($('heatmapSvg'), 'mixaudit-reversal-heatmap.svg');
+$('exportStabilitySvg').onclick = () => downloadSvg($('stabilitySvg'), 'mixaudit-stability-curve.svg');
+$('latexKind').onchange = renderLatex;
+$('copyLatex').onclick = () => copyText($('latexOut').value, $('copyLatex'), I18N[lang].copyLatex);
+$('downloadTex').onclick = () => {
+  const blob = new Blob([$('latexOut').value + '\n'], {type: 'application/x-tex;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'mixaudit-table.tex';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('exportCsv').onclick = downloadCurrentCsv;
+$('pairChart').onclick = ev => {
+  if ($('a').value === $('b').value) return;
+  const svg = $('pairChart');
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
+  const svgX = ((ev.clientX - rect.left) / rect.width) * 640;
+  const w = Math.min(1, Math.max(0, (svgX - 50) / (640 - 50 - 18)));
+  const g = $('group').value;
+  activePreview = '';
+  if ($('mode').selectedIndex === 1 || $('mode').selectedIndex === 4) {
+    $('mode').selectedIndex = 4;
+    weights = computeProportionalWeights(g, w);
+  } else {
+    $('mode').selectedIndex = 3;
+    weights = computeSingleWeights(g, w);
+  }
+  render(false);
+};
+
+render(false);
+</script>
+</html>
