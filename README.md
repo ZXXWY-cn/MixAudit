@@ -19,12 +19,12 @@ MixAudit is a zero-dependency, offline Python 3.9+ and browser tool that audits 
 
 ## Cross-benchmark findings · 跨榜单对照
 
-| Benchmark | Tasks | Groups | Models | Equal-wt flips | Min TV | $V(5\%)$ |
+| Benchmark | Tasks | Groups | Models | Equal-wt flips | Min TV | `V(5%)` |
 |---|---:|---:|---:|---:|---:|---:|
 | [SWE-bench Verified](examples/swebench_instances.csv) | 500 | 12 repos | 11 | 6 | 0.1778% | 22.6% (12/53) |
 | [MMLU-Pro](examples/mmlu_pro.csv) | 12,002 | 14 disciplines | 6 | 0 | 9.3936% | 0.0% (0/15) |
 
-Constraining SWE-bench weights to `[0.5×, 2×]` while locking small repositories (`pallets__flask`, `mwaskom__seaborn`) lowers $V(5\%)$ from `22.6%` (`12/53`) to `11.3%` (`6/53`) and raises the minimum reversal margin from `0.1778%` to `1.1077%`.
+Constraining SWE-bench weights to `[0.5×, 2×]` while locking small repositories (`pallets__flask`, `mwaskom__seaborn`) lowers `V(5%)` from `22.6%` (`12/53`) to `11.3%` (`6/53`) and raises the minimum reversal margin from `0.1778%` to `1.1077%`.
 
 ## Quick start
 
@@ -69,7 +69,13 @@ export(res, "my-report", lang="en")
 ## Methodology
 
 - **Constrained Minimum Total Variation (`margin`)**: Fixes observed per-group accuracies and minimizes $\frac{1}{2}\sum_g |q_g - p_g|$ over feasible distributions $q$ ($\sum_g q_g = 1$, $l_g \le q_g \le u_g$, $q \cdot d \le 0$) via exact `Fraction` two-pointer greedy transfers from largest to smallest group gaps.
-- **Rank Stability Curve $V(\varepsilon)$**: $V(\varepsilon) = \#\{(i,j)\in R : d_{ij} < \varepsilon\} / \#P$, where $P$ is originally non-tied pairs and $R$ is the reversible subset. Pairs counted in $V(\varepsilon)$ may correspond to different weight redistributions and need not reverse simultaneously.
+- **Rank Stability Curve $V(\varepsilon)$**: defined as the share of originally non-tied pairs reversible below budget $\varepsilon$:
+
+```math
+V(\varepsilon) = \frac{\#\{(i,j)\in R : d_{ij} \lt \varepsilon\}}{\# P}
+```
+
+  where $P$ is originally non-tied pairs and $R$ is the reversible subset. Pairs counted in $V(\varepsilon)$ may correspond to different weight redistributions and need not reverse simultaneously.
 - **Feasible Rank Envelopes**: Exact pairwise dominance outer bounds `[best_rank, worst_rank]` across all weight vectors permitted by active constraints.
 
 ## Sources & License
