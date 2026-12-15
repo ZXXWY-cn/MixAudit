@@ -13,6 +13,16 @@ MixAudit is a zero-dependency, offline Python 3.9+ and browser tool that audits 
 
 👉 **[Open the Live Demo](https://zxxwy-cn.github.io/MixAudit/)** or drop a CSV into the offline report.
 
+## Monte Carlo reversal probabilities
+
+```sh
+python3 mixaudit.py examples/swebench.csv --simulate 10000 --tv-budget 0.05 --seed 42 -o simulation
+```
+
+Set the draw count, TV budget and seed in the report to see pairwise and any-reversal probabilities. Download JSON or use the CLI. Draws start from original weights and honor bounds and locks. The 95% Wilson intervals describe simulation error under this sampling law. Python paired bootstrap now shares the browser RNG, so estimates may differ from earlier versions.
+
+[Sampling method and parity tests](docs/simulation.md) · [Real harness log verification](docs/lm-eval.md#replay-real-logs)
+
 ## Import lm-evaluation-harness results
 
 Compare two or more runs with the Python standard library. Try the synthetic example offline, then open `harness-report/index.html`.

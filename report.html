@@ -243,6 +243,18 @@ tbody tr.active-row{background:#eef7f5}
     <svg id="stabilitySvg" viewBox="0 0 640 220" role="img" aria-label="Rank stability curve"></svg>
   </div>
 </section>
+<section id="mcPanel">
+  <div class="line"><h2 id="mcTitle"></h2><button id="mcSave" class="sm" hidden>JSON ↓</button></div>
+  <small id="mcExplain"></small>
+  <div class="actions" style="margin:14px 0;flex-wrap:wrap">
+    <label><span id="mcNLabel"></span> <input type="number" id="mcN" min="1" max="1000000" value="10000" style="width:100px"></label>
+    <label><span id="mcTVLabel"></span> <input type="number" id="mcTV" min="0" max="100" step="any" value="5" style="width:85px"> %</label>
+    <label><span id="mcSeedLabel"></span> <input type="number" id="mcSeed" min="0" max="4294967295" value="42" style="width:118px"></label>
+    <button id="mcRun"></button>
+  </div>
+  <strong id="mcStat" role="status"></strong>
+  <div class="table-box" style="max-height:320px;overflow:auto;margin-top:10px"><table id="mcTable"></table></div>
+</section>
 <section id="rankIntervalSection">
   <div class="line">
     <div>
@@ -680,7 +692,7 @@ function solveTransfers(gaps, wMap, bounds, stopAtZero = true) {
 
 function computeConstrainedMargin(gaps, wMap, bounds) {
   const {moves, remaining} = solveTransfers(gaps, wMap, bounds, true);
-  if (remaining > 1e-9) return {cost: null, moves: []};
+  if (remaining > eps) return {cost: null, moves: []};
   const cost = moves.reduce((acc, x) => acc + x[2], 0);
   return {cost, moves};
 }
@@ -747,8 +759,8 @@ function computeRankIntervals() {
         g_om[g] = d;
         g_mo[g] = -d;
       }
-      if (computeMinAchievableGap(g_om, origWeights, bounds) > 1e-9) mustBeat++;
-      if (computeMinAchievableGap(g_mo, origWeights, bounds) < -1e-9) canBeat++;
+      if (computeMinAchievableGap(g_om, origWeights, bounds) > eps) mustBeat++;
+      if (computeMinAchievableGap(g_mo, origWeights, bounds) < -eps) canBeat++;
     }
     return {model: m, orig_rank: origRank, best_rank: 1 + mustBeat, worst_rank: 1 + canBeat};
   });
@@ -782,7 +794,7 @@ function recomputeMargins() {
       let status;
       if (minG > eps) status = 'dominant';
       else if (cost === null) status = 'infeasible';
-      else if (bestGap < -1e-9) status = 'reversible';
+      else if (bestGap < -eps) status = 'reversible';
       else status = 'tie_only';
       next.push([a, b, gap, cost, status, moves]);
     }
@@ -799,6 +811,92 @@ function mulberry32(seed) {
     r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function frequency(count, draws) {
+  const p=count/draws, z=1.96;
+  const center=p+z*z/(2*draws), half=z*Math.sqrt((p*(1-p)+z*z/(4*draws))/draws);
+  const scale=1+z*z/draws;
+  return {count, probability:p, ci95:[count ? (center-half)/scale : 0, count===draws ? 1 : (center+half)/scale]};
+}
+
+// Snapshot bounds and rates. Advance identical independent draws in UI-sized batches.
+function simulationJob(draws, budget, seed) {
+  const keys=[...groups].sort(), bounds=activeBoundsMap(), rand=mulberry32(seed);
+  const w=keys.map(g=>origWeights[g]), d=w.map(()=>0);
+  const free=keys.map((g,i)=>i).filter(i=>!lockedGroups.has(keys[i]));
+  const rates=models.map(m=>keys.map(g=>local[g][m]));
+  const constraints={min_ratio:minRatio,max_ratio:maxRatio,locked:[...lockedGroups].sort()};
+  const pairs=[];
+  models.forEach((a,i)=>models.forEach((b,j)=>{
+    if (i<j && base[a]>base[b]) pairs.push({i,j,a,b,count:0});
+  }));
+  let any=0, done=pairs.length ? 0 : draws;
+  function draw() {
+    let mean=0,mass=0;
+    for (const i of free) {d[i]=rand(); mean+=w[i]*d[i]; mass+=w[i];}
+    let norm=0,limit=Infinity;
+    for (const i of free) {
+      d[i]=w[i]*(d[i]-mean/mass);
+      norm+=Math.abs(d[i]);
+      if (d[i]) limit=Math.min(limit,(bounds[keys[i]][d[i]>0?1:0]-w[i])/d[i]);
+    }
+    const radius=norm>1e-15 ? rand()*Math.min(limit,2*budget/norm) : 0;
+    const scores=rates.map(row=>row.reduce((s,y,i)=>s+(w[i]+radius*d[i])*y,0));
+    let changed=false;
+    for (const p of pairs) if (scores[p.j]-scores[p.i]>eps) {p.count++;changed=true;}
+    if (changed) any++;
+  }
+  return {
+    step(n) {
+      if (!budget || free.length<2) done=draws;
+      const end=Math.min(draws,done+n);
+      while (done<end) {draw(); done++;}
+      return done;
+    },
+    result:()=>({method:'relative-radial-v1',draws,budget,seed,constraints,
+      any_flip:pairs.length ? frequency(any,draws) : null,
+      pairs:pairs.map(p=>({a:p.a,b:p.b,...frequency(p.count,draws)}))})
+  };
+}
+
+let mcResult=null, mcTicket=0;
+function showSimulation() {
+  const zh=lang==='zh', table=$('mcTable');
+  $('mcTitle').textContent=zh?'蒙特卡洛排名反转概率':'Monte Carlo reversal probabilities';
+  $('mcExplain').textContent=zh?
+    '从原始占比出发，随机生成相对调权方向，在当前约束与 TV 上限内沿该方向均匀取距离。排除原始并列，仅计严格反转。95% Wilson 区间仅反映模拟误差，结果取决于采样分布。':
+    'From original weights, sample relative directions and a uniform distance along each feasible ray under active bounds and the TV cap. Strict reversals exclude baseline ties. The 95% Wilson intervals quantify simulation error only, conditional on this sampling law.';
+  $('mcNLabel').textContent=zh?'模拟次数':'Draws';
+  $('mcTVLabel').textContent=zh?'TV 上限':'TV cap';
+  $('mcSeedLabel').textContent=zh?'随机种子':'Seed';
+  $('mcRun').textContent=zh?'运行模拟':'Run simulation';
+  $('mcSave').hidden=!mcResult;
+  table.replaceChildren();
+  const stat=$('mcStat');
+  stat.textContent='';
+  if (!mcResult) return;
+  const interval=p=>p.ci95.map(pct).join(' – ');
+  const event=mcResult.any_flip;
+  if (!event) {stat.textContent=zh?'N/A · 所有模型原始得分并列':'N/A · All baseline scores tied';return;}
+  stat.textContent=(zh?'至少一对反转 ':'Any reversal ')+pct(event.probability)+
+    '  ('+event.count+' / '+mcResult.draws+')  ·  95% CI '+interval(event);
+  const head=table.createTHead().insertRow();
+  for (const title of (zh?['原领先者','挑战者','反转次数','反转概率','95% 区间']:['Leader','Challenger','Flips','Probability','95% CI'])) add(head,title,'','th');
+  const body=table.createTBody();
+  for (const p of [...mcResult.pairs].sort((a,b)=>b.count-a.count)) {
+    const tr=body.insertRow();
+    for (const x of [p.a,p.b,p.count,pct(p.probability),interval(p)]) add(tr,x,'','td');
+  }
+}
+
+function resetSimulation(result=null) {
+  mcTicket++;
+  mcResult=result;
+  if (result) {
+    $('mcN').value=result.draws; $('mcTV').value=result.budget*100; $('mcSeed').value=result.seed;
+  }
+  showSimulation();
 }
 
 function quantile(sortedVals, q) {
@@ -1005,7 +1103,7 @@ function auditFromCsvText(text) {
     for (const [a, b] of pairs) {
       const x = loc[g][a] - loc[g][b];
       const y = other[a] - other[b];
-      if (x * y < -eps) {
+      if ((x > eps && y < -eps) || (x < -eps && y > eps)) {
         const [below, above] = y > 0 ? [a, b] : [b, a];
         thrList.push([g, wOrig[g], y / (y - x), below, above]);
       }
@@ -1047,7 +1145,7 @@ function auditFromCsvText(text) {
       if (sup[src] <= eps) di++;
       if (cp[dst] <= eps) ri++;
     }
-    const cost = rem > 1e-9 ? null : moves.reduce((acc, x) => acc + x[2], 0);
+    const cost = rem > eps ? null : moves.reduce((acc, x) => acc + x[2], 0);
     const status = minG > eps ? 'dominant' : (cost === null ? 'infeasible' : (minG < -eps ? 'reversible' : 'tie_only'));
     mList.push([a, b, gap, cost, status, moves]);
   }
@@ -1136,7 +1234,7 @@ function stabilityMetrics(epsArr = [0.01, 0.05, 0.10, 0.20]) {
     .map(m => m[3])
     .sort((x, y) => x - y);
   const at = e => {
-    const k = revCosts.filter(c => c < e).length;
+    const k = revCosts.filter(c => e - c > eps).length;
     return {eps: e, reversible: k, ratio: denom ? k / denom : 0};
   };
   return {totalNonTied: denom, revCosts, points: epsArr.map(at), at};
@@ -1356,6 +1454,7 @@ function renderLatex() {
 }
 
 function applyLabels() {
+  showSimulation();
   const t = I18N[lang];
   document.documentElement.lang = t.htmlLang;
   document.title = t.docTitle;
@@ -2319,6 +2418,7 @@ function onConstraintsChanged() {
   if (rawMin !== '' && !Number.isFinite(minRatio)) minRatio = null;
   if (rawMax !== '' && !Number.isFinite(maxRatio)) maxRatio = null;
   recomputeMargins();
+  resetSimulation();
   $('autoSummaryText').textContent = buildAutoSummary();
   $('constraintBadge').textContent = formatConstraintTag();
   $('constraintBadge').className = hasActiveConstraints() ? 'badge' : 'badge ok';
@@ -2326,6 +2426,7 @@ function onConstraintsChanged() {
 }
 
 function loadDataset(dataset, sourceName, builtIn = false) {
+  resetSimulation(dataset.simulation || null);
   scaled = dataset.unit === 'units';
   models = dataset.models;
   sizes = dataset.sizes;
@@ -2440,6 +2541,33 @@ function downloadSampleCsv() {
 }
 
 // Wire events
+for (const id of ['mcN','mcTV','mcSeed']) $(id).oninput=()=>resetSimulation();
+$('mcRun').onclick=()=>{
+  for (const id of ['mcN','mcTV','mcSeed']) {
+    $(id).required=true;
+    if (!$(id).reportValidity()) return;
+  }
+  resetSimulation();
+  const ticket=mcTicket, n=Number($('mcN').value);
+  const job=simulationJob(n,Number($('mcTV').value)/100,Number($('mcSeed').value));
+  const batch=Math.max(1,Math.min(500,Math.floor(100000/(models.length*(groups.length+models.length)))));
+  function advance() {
+    if (ticket!==mcTicket) return;
+    const done=job.step(batch);
+    if (done===n) {mcResult=job.result();showSimulation();return;}
+    $('mcStat').textContent=done+' / '+n;
+    setTimeout(advance,0);
+  }
+  advance();
+};
+$('mcSave').onclick=()=>{
+  if (!mcResult) return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(mcResult,null,2)],{type:'application/json'}));
+  a.download='simulation.json'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+
 if (Array.isArray(data.presets) && data.presets.length > 1) {
   const sel = $('presetSelect');
   sel.hidden = false;

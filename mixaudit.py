@@ -3,7 +3,7 @@ import argparse
 import csv
 import json
 import math
-import random
+from bisect import bisect_right
 import webbrowser
 from collections import Counter
 from fractions import Fraction as F
@@ -185,8 +185,7 @@ def paired_bootstrap(instances, order, n_resamples=1000, seed=42):
     pat_counts = Counter(tuple(inst[2][m] for m in order) for inst in instances)
     patterns = list(pat_counts.keys())
     cum_weights = list(accumulate(pat_counts.values()))
-    p_len = len(patterns)
-    rng = random.Random(seed)
+    rng = _mulberry32(seed)
 
     model_scores = [[] for _ in range(m_count)]
     rank1_counts = [0] * m_count
@@ -196,7 +195,7 @@ def paired_bootstrap(instances, order, n_resamples=1000, seed=42):
     pair_lt = [0] * len(pair_indices)
 
     for _ in range(n_resamples):
-        draws = Counter(rng.choices(range(p_len), cum_weights=cum_weights, k=n))
+        draws = Counter(bisect_right(cum_weights, next(rng) * n) for _ in range(n))
         totals = [0] * m_count
         for pid, mult in draws.items():
             pat = patterns[pid]
@@ -327,6 +326,82 @@ def audit(path, min_ratio=None, max_ratio=None, locked=(), bootstrap=1000, seed=
                 rank_intervals=intervals, bootstrap=boot)
 
 
+def _mulberry32(seed):
+    """Match the report's uint32 stream, including wraparound."""
+    mask = 0xffffffff
+    while True:
+        seed = (seed + 0x6D2B79F5) & mask
+        r = ((seed ^ (seed >> 15)) * (1 | seed)) & mask
+        r ^= (r + (r ^ (r >> 7)) * (61 | r)) & mask
+        yield (r ^ (r >> 14)) / 4294967296
+
+
+def _draw_mix(w, low, high, free, budget, rng):
+    # Independent relative offsets, centered so the direction sums to zero.
+    if len(free) < 2 or not budget:
+        return w
+    d = [0.0] * len(w)
+    mean = mass = 0.0
+    for i in free:
+        d[i] = next(rng)
+        mean += w[i] * d[i]
+        mass += w[i]
+    limit, norm = math.inf, 0.0
+    for i in free:
+        d[i] = w[i] * (d[i] - mean / mass)
+        norm += abs(d[i])
+        if d[i]:
+            edge = high[i] if d[i] > 0 else low[i]
+            limit = min(limit, (edge - w[i]) / d[i])
+    radius = next(rng) * min(limit, 2 * budget / norm) if norm > 1e-15 else 0
+    return [v + radius * delta for v, delta in zip(w, d)]
+
+
+def _frequency(count, draws):
+    p = count / draws
+    z = 1.96
+    center = p + z*z/(2*draws)
+    half = z * math.sqrt((p*(1-p) + z*z/(4*draws))/draws)
+    scale = 1 + z*z/draws
+    return dict(count=count, probability=p,
+                ci95=[0 if not count else (center-half)/scale,
+                      1 if count == draws else (center+half)/scale])
+
+
+def simulate(result, draws=10000, budget=0.05, seed=42):
+    """Independent bounded radial draws from original weights, holding rates fixed."""
+    if type(draws) is not int or not 1 <= draws <= 1000000:
+        raise ValueError("draws must be an integer from 1 to 1000000")
+    if not 0 <= budget <= 1 or type(seed) is not int or not 0 <= seed <= 0xffffffff:
+        raise ValueError("TV budget must be in [0,1] and seed an unsigned 32-bit integer")
+    c, names = result["constraints"], result["models"]
+    groups = sorted(result["sizes"], key=lambda g: g.encode("utf-16-be"))
+    total = sum(result["sizes"].values())
+    w = [result["sizes"][g] / total for g in groups]
+    low = [(c["min_ratio"] or 0)*v for v in w]
+    high = [min(1, c["max_ratio"]*v) if c["max_ratio"] else 1 for v in w]
+    free = [i for i, g in enumerate(groups) if g not in c["locked"]]
+    rates = [[float(result["local"][g][m]) for g in groups] for m in names]
+    base = result["scenarios"][0]["scores"]
+    pairs = [(i,j) for i,j in combinations(range(len(names)), 2)
+             if base[names[i]] > base[names[j]]]
+    hits, any_hits = [0]*len(pairs), 0
+    rng = _mulberry32(seed)
+    for _ in range(draws if pairs else 0):
+        mix = _draw_mix(w, low, high, free, budget, rng)
+        scores = [sum(x*y for x,y in zip(mix, row)) for row in rates]
+        changed = False
+        for k,(i,j) in enumerate(pairs):
+            if scores[j] - scores[i] > 1e-12:
+                hits[k] += 1
+                changed = True
+        any_hits += changed
+    return dict(method="relative-radial-v1", draws=draws, budget=budget, seed=seed,
+                constraints=c, any_flip=_frequency(any_hits, draws) if pairs else None,
+                pairs=[dict(a=names[i], b=names[j], **_frequency(n, draws))
+                       for (i,j),n in zip(pairs,hits)])
+
+
 def pct(value):
     return "" if value is None else round(100*float(value), 6)
 
@@ -388,6 +463,21 @@ def export(result, destination, lang="zh", presets=None):
               ((m, pct(base_scores[m]), pct(boot["models"][m]["ci95"][0]),
                 pct(boot["models"][m]["ci95"][1]), pct(boot["models"][m]["se"]),
                 pct(boot["models"][m]["p_rank1"])) for m in models))
+    simulation = result.get("simulation")
+    sim_path = folder / "simulation.json"
+    if not simulation and sim_path.is_file():
+        try:
+            previous = json.loads(sim_path.read_text(encoding="utf-8"))
+        except ValueError:
+            previous = None
+        if isinstance(previous, dict) and previous.get("method") == "relative-radial-v1":
+            i = 1
+            while (folder / f"simulation.previous.{i}.json").exists():
+                i += 1
+            sim_path.rename(folder / f"simulation.previous.{i}.json")
+            print("Archived previous simulation results")
+    if simulation:
+        sim_path.write_text(json.dumps(simulation, indent=2) + "\n", encoding="utf-8")
     template = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
     payload = {**result, "lang": lang}
     if presets:
@@ -419,9 +509,11 @@ def main(argv=None):
                         help="Additional preset dataset in LABEL=PATH form (repeatable)")
     parser.add_argument("--open", dest="open_browser", action="store_true",
                         help="Open the generated index.html in the default browser")
+    parser.add_argument("--simulate", type=int, metavar="N", help="Monte Carlo draws for the primary dataset")
+    parser.add_argument("--tv-budget", type=float, default=0.05, help="simulation TV cap in [0,1] (default 0.05)")
     args = parser.parse_args(argv)
     try:
-        protected = ["index.html", "scores.csv", "thresholds.csv", "margins.csv", "bootstrap.csv"]
+        protected = ["index.html", "scores.csv", "thresholds.csv", "margins.csv", "bootstrap.csv", "simulation.json"]
         inputs = [args.csv] + [Path(spec.partition("=")[2].strip()) for spec in args.bundle if "=" in spec]
         targets = [Path(args.out)/name for name in protected]
         if any(src.resolve() == dst.resolve() or
@@ -430,6 +522,12 @@ def main(argv=None):
             parser.error("Choose a different output folder to preserve your input")
         r = audit(args.csv, min_ratio=args.min_ratio, max_ratio=args.max_ratio,
                   locked=args.locked, bootstrap=args.bootstrap, seed=args.seed)
+        if args.simulate is not None:
+            r["simulation"] = simulate(r, args.simulate, args.tv_budget, args.seed)
+            event = r["simulation"]["any_flip"]
+            print("P(any strict reversal):", "N/A" if event is None else f"{event['probability']:.2%}")
+        elif args.tv_budget != 0.05:
+            parser.error("--tv-budget requires --simulate")
         presets = None
         if args.bundle:
             primary_lbl = args.primary_label or args.csv.stem

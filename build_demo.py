@@ -25,7 +25,7 @@ if __name__ == "__main__":
     presets = iter(PRESETS.items())
     name, label = next(presets)
     argv = [str(EXAMPLES / (name + ".csv")), "--primary-label", label,
-            "--lang", args.lang, "-o", args.out]
+            "--lang", args.lang, "-o", args.out, "--simulate", "10000"]
     for name, label in presets:
         argv.extend(["--bundle", f"{label}={EXAMPLES / (name + '.csv')}"])
     main(argv)

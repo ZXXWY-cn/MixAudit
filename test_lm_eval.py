@@ -91,6 +91,13 @@ class HarnessTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "row count"):
             convert(self.runs, self.out)
 
+    def test_filter_per_task(self):
+        convert(self.runs, self.out, task_filters=["history=strict", "math_basic=strict"],
+                metric="exact_match")
+        self.assertEqual(audit(self.out, bootstrap=0)["sizes"], {"math_basic":1, "history":1})
+        with self.assertRaises(ValueError):
+            convert(self.runs, self.out, task_filters=["history=none", "history=strict"])
+
     def test_mixed_runs(self):
         (self.root / "A" / "samples_extra_2026-02-01T00-00-00.jsonl").touch()
         with self.assertRaisesRegex(ValueError, "one run"):

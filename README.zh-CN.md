@@ -13,6 +13,16 @@ MixAudit 是一个零第三方依赖的离线评测排名敏感性分析工具�
 
 👉 **[在线演示](https://zxxwy-cn.github.io/MixAudit/)** · 也可以拖入自己的 CSV，在浏览器内离线计算。
 
+## 蒙特卡洛排名反转概率
+
+```sh
+python3 mixaudit.py examples/swebench.csv --simulate 10000 --tv-budget 0.05 --seed 42 -o simulation
+```
+
+打开报告即可设置模拟次数、TV 预算和随机种子，查看各模型对及至少一对反转的概率，或下载 JSON。模拟从原始占比出发，遵守倍率上下限和锁定分组。结果取决于扰动分布，95% Wilson 区间只反映模拟误差。Python 端的配对重采样已与网页统一随机数算法，同一种子可能与旧版结果不同。
+
+[计算方法与双端一致性测试](docs/simulation.md) · [复核真实 lm-eval 日志](docs/lm-eval.md#replay-real-logs)
+
 ## 导入 lm-evaluation-harness 结果
 
 使用 Python 标准库读取两个或更多模型的评测结果。下面的合成示例无需下载模型，运行后打开 `harness-report/index.html`。

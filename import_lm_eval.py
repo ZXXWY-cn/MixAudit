@@ -116,7 +116,7 @@ def summary(path, tasks, metric, filter_name):
     return records
 
 
-def convert(specs, destination, metric="acc", filter_name="none", tasks=(), field=None):
+def convert(specs, destination, metric="acc", filter_name="none", tasks=(), field=None, task_filters=()):
     models = {}
     for spec in specs:
         name, sep, source = spec.partition("=")
@@ -133,11 +133,26 @@ def convert(specs, destination, metric="acc", filter_name="none", tasks=(), fiel
     if field and not paired:
         raise ValueError("--group-by requires sample logs")
     tasks = set(tasks)
+    filters = {}
+    for spec in task_filters:
+        task, sep, value = spec.partition("=")
+        if not sep or not task or not value or task in filters:
+            raise ValueError("Expected unique TASK=FILTER arguments")
+        filters[task] = value
+    if filters and (tasks or not paired or filter_name != "none"):
+        raise ValueError("--task-filter requires logs and replaces --task and --filter")
     reference = None
     columns = []
     for name, path in models.items():
-        data = (samples(path, tasks, metric, filter_name, field) if paired
-                else summary(path, tasks, metric, filter_name))
+        if filters:
+            # Each explicitly selected task may come from its own run.
+            data = {}
+            for task, value in filters.items():
+                data.update(samples(path, {task}, metric, value, field))
+        elif paired:
+            data = samples(path, tasks, metric, filter_name, field)
+        else:
+            data = summary(path, tasks, metric, filter_name)
         if reference is None:
             reference = data
         if data.keys() != reference.keys():
@@ -166,6 +181,8 @@ def main(argv=None):
     parser.add_argument("-o", "--out", required=True, type=Path, help="new CSV file")
     parser.add_argument("--metric", default="acc", help="binary metric name (default acc)")
     parser.add_argument("--filter", default="none", help="exact filter name (default none)")
+    parser.add_argument("--task-filter", action="append", default=[], metavar="TASK=FILTER",
+                        help="select one log task and its filter (repeatable, one run per task)")
     parser.add_argument("--task", action="append", default=[], help="task name (repeatable)")
     parser.add_argument("--group-by", help="group samples by a field inside doc across all tasks")
     parser.add_argument("--report", type=Path, help="also generate an offline report directory")
@@ -174,7 +191,7 @@ def main(argv=None):
     try:
         if args.report and args.report.resolve() == args.out.resolve():
             raise ValueError("Choose separate paths for CSV and report")
-        paired = convert(args.models, args.out, args.metric, args.filter, args.task, args.group_by)
+        paired = convert(args.models, args.out, args.metric, args.filter, args.task, args.group_by, args.task_filter)
         print("Paired samples" if paired else "Grouped counts (no paired bootstrap)", args.out)
         if args.report:
             from mixaudit import main as audit
