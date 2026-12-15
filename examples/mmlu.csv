@@ -1,0 +1,5 @@
+group,units,"Chinchilla (70B, few-shot)","Gopher (280B, few-shot)","GPT-3 (175B, fine-tuned)",flan-T5-xl,UnifiedQA,"GPT-3 (175B, few-shot)","GPT-3 (6.7B, fine-tuned)",flan-T5-large,flan-T5-base,GPT-2,flan-T5-small
+Humanities,1000,636,562,525,463,456,408,421,391,340,328,299
+Social Sciences,1000,793,719,639,577,566,504,492,491,381,333,309
+STEM,1000,549,474,414,390,402,367,351,332,276,302,275
+Other,1000,739,661,579,551,546,488,469,474,370,331,297

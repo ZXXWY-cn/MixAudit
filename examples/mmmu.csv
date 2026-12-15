@@ -1,0 +1,7 @@
+group,tasks,OpenFlamingo2-9B,Fuyu-8B,CogVLM,Qwen-VL-7B,LLaVA-1.5-13B,Qwen-VL-PLUS,GPT-4V Playground,Gemini Ultra
+Art & Design,120,48,44,49,62,62,72,79,84
+Business,150,42,48,38,44,34,53,89,85
+Science,150,35,33,42,44,44,56,82,72
+Health & Medicine,150,41,42,48,50,58,70,97,101
+Humanities & Social Science,120,37,39,54,54,64,79,87,94
+Tech & Engineering,210,55,45,58,69,66,77,77,99
