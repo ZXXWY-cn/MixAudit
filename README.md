@@ -51,7 +51,13 @@ Fix observed group rates. Write d for the vector of differences between the lead
 
 ## Rank stability curve · 排名稳定性曲线
 
-For a total-variation perturbation budget $\varepsilon$, $V(\varepsilon) = \#\{(i,j) : d_{ij} < \varepsilon,\ \text{reversible}\} / \#\{\text{originally non-tied pairs}\}$ measures the share of non-tied model pairs that can be reversed within budget $\varepsilon$. Different pairs counted in $V(\varepsilon)$ may correspond to different weight redistributions and need not all reverse simultaneously under a single reweighting. In the SWE-bench example (53 non-tied pairs out of 55), `stability_curve()` reports exact fractions and the dashboard renders the step curve interactively.
+For a total variation budget $\varepsilon$, count the originally non-tied pairs whose order can reverse.
+
+```math
+V(\varepsilon)=\frac{\#\{(i,j)\in R : d_{ij} \lt \varepsilon\}}{\# P}
+```
+
+Here $P$ contains all originally non-tied pairs, $R$ is its reversible subset and $d_{ij}$ is the minimum total variation needed for a tie. Equality alone does not reverse the order. If $P$ is empty the rate is undefined. Different pairs counted in $V(\varepsilon)$ may correspond to different weight redistributions and need not all reverse simultaneously under a single reweighting. In the SWE-bench example (53 non-tied pairs out of 55), `stability_curve()` reports exact fractions and the dashboard renders the step curve interactively.
 
 ## Worked example · 示例
 

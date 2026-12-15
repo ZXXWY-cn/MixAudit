@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use MixAudit, please cite this software and the underlying benchmark separately."
+title: "MixAudit: Sensitivity of benchmark rankings to test composition"
+type: software
+authors:
+  - name: "MixAudit contributors"
+repository-code: "https://github.com/ZXXWY-cn/MixAudit"
+version: "0.2.0"
+license: MIT
+keywords:
+  - evaluation
+  - sensitivity analysis
+  - model ranking
