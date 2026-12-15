@@ -1,0 +1,73 @@
+# MixAudit
+
+[![CI](https://github.com/ZXXWY-cn/MixAudit/actions/workflows/ci.yml/badge.svg)](https://github.com/ZXXWY-cn/MixAudit/actions/workflows/ci.yml)
+[![GitHub Pages](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-007969)](https://zxxwy-cn.github.io/MixAudit/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**测试数据分布发生变化时，模型排行榜究竟有多可靠？**
+
+[English](README.md) · 简体中文
+
+MixAudit 是一个零第三方依赖的离线评测排名敏感性分析工具（支持 Python 3.9+ 与纯前端浏览器运行）。只需提供各分组的答对数（或逐题 `0/1` 结果），即可生成双语交互式报告（`中文 / EN`），精确计算最小总变差转移量、受约束可行名次区间、逐题配对 Bootstrap 置信区间，并支持一键导出 SVG 矢量图与 LaTeX（`booktabs`）论文表格。
+
+👉 **[立即打开在线演示](https://zxxwy-cn.github.io/MixAudit/)**（无需安装 Python，支持在 SWE-bench Verified 与 MMLU-Pro 预设间切换，或直接拖入本地 CSV 实时分析）。
+
+<p align="center">
+  <img src="docs/dashboard.png" alt="MixAudit 交互看板（支持 SWE-bench 与 MMLU-Pro 切换）" width="49%">
+  <img src="docs/bootstrap.png" alt="两两配对 Bootstrap 胜率矩阵与置信区间" width="49%">
+</p>
+
+## 跨数据集对比发现
+
+| 基准测试 | 题目数 | 分组 | 模型数 | 各组等权反转 | 最小转移量 | $V(5\%)$ |
+|---|---:|---:|---:|---:|---:|---:|
+| [SWE-bench Verified](examples/swebench_instances.csv) | 500 | 12 个代码仓库 | 11 | 6 对 | 0.1778% | 22.6% (12/53) |
+| [MMLU-Pro](examples/mmlu_pro.csv) | 12,002 | 14 个学科 | 6 | 0 对 | 9.3936% | 0.0% (0/15) |
+
+在 SWE-bench 上若将权重限制在 `[0.5×, 2×]` 并锁定极小样本组（`pallets__flask` 与 `mwaskom__seaborn`），$V(5\%)$ 会从 `22.6%`（`12/53`）下降至 `11.3%`（`6/53`），最小可反转转移量从 `0.1778%` 升至 `1.1077%`。
+
+## 快速开始
+
+```sh
+python3 mixaudit.py
+python3 -m unittest -v
+```
+
+分析自己的评测数据（请指定独立输出目录，重复运行会覆盖该目录下的报告）：
+
+```sh
+python3 mixaudit.py my_results.csv -o my-report --lang zh --open
+python3 mixaudit.py my_results.csv -o my-constrained --min-ratio 0.5 --max-ratio 2.0 --lock tiny_group
+python3 mixaudit.py examples/swebench_instances.csv -o my-boot --bootstrap 1000 --seed 42
+```
+
+Python 库调用：
+
+```python
+from mixaudit import audit, export, stability_curve
+
+res = audit("examples/swebench_instances.csv", min_ratio=0.5, max_ratio=2.0, locked=("pallets__flask",))
+print(stability_curve(res))
+export(res, "my-report", lang="zh")
+```
+
+## 输入格式
+
+1. **分组汇总 CSV**（`group,tasks,model1,model2,...`）：
+   - 每行一个互斥分组；`tasks` 必须为正整数；各模型列填整数答对数（`0 <= solved <= tasks`，不能填百分比或留空）；至少 2 个分组、2 个模型。
+2. **逐题 `0/1` CSV**（`task_id,group,model1,model2,...`，表头也支持 `instance_id` 及 `repo`/`category`/`subject`）：
+   - 自动汇总各组题数并启用**配对 Bootstrap**（95% 置信区间、`P(Rank #1)`、两两分差 95% CI 与胜率矩阵）。
+
+## 输出文件
+
+- `index.html` — 单文件离线交互看板（中英文切换、黑白打印模式、拖拽导入 CSV、内置数据集切换、实时权重约束、灵敏度曲线、反转热力图、排名稳定性曲线 $V(\varepsilon)$、可行名次区间、配对 Bootstrap 图表、SVG 与 LaTeX 导出及规则摘要）。
+- `scores.csv` — 原始加权、各组等权及留一分组的得分与严格反转数。
+- `thresholds.csv` — 仅改变单一分组权重（其余组保持原比例）时的内部打平临界点。
+- `margins.csv` — 当前约束下达到打平所需的精确最小总变差距离（`reversible`、`tie_only`、`infeasible`、`dominant`、`already_tied`）。
+- `bootstrap.csv` — 逐题 `0/1` 输入时额外输出：正确率、95% 置信区间、标准误（pp）与 `P(Rank #1)`。
+
+## 数据来源与协议
+
+- [数据来源与原始提交链接](examples/SOURCES.md)
+- 代码采用 MIT 协议开源（[LICENSE](LICENSE)）；所引用的公开评测数据遵循其原始协议。
+- 引用元数据：[CITATION.cff](CITATION.cff)
