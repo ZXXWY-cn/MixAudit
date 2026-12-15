@@ -115,9 +115,11 @@ tbody tr.active-row{background:#eef7f5}
 <div id="csvDropBar" class="drop-bar">
   <div class="actions">
     <span id="datasetBadge" class="badge ok"></span>
+    <select id="presetSelect" aria-label="Built-in dataset" hidden></select>
     <span id="dropPrompt" class="tiny" style="color:#415566"></span>
   </div>
   <div class="actions">
+    <button id="downloadSampleBtn" class="sm" type="button"></button>
     <button id="pickCsvBtn" class="sm" type="button"></button>
     <button id="resetSampleBtn" class="sm" type="button" hidden></button>
   </div>
@@ -364,6 +366,7 @@ const I18N = {
     docTitle: 'MixAudit · 排名敏感性报告',
     langBtn: 'EN / 中文',
     loadCsv: '导入 CSV',
+    downloadSample: '下载示例 CSV',
     resetSample: '恢复内置示例',
     builtInSample: '内置示例',
     dropPrompt: '拖拽分组 CSV（group,tasks,...）或逐题 0/1 CSV（task_id,group,...）到此处即可本地即时分析。',
@@ -476,6 +479,7 @@ const I18N = {
     docTitle: 'MixAudit · Ranking Sensitivity Report',
     langBtn: '中文 / EN',
     loadCsv: 'Load CSV',
+    downloadSample: 'Download sample CSV',
     resetSample: 'Reset sample',
     builtInSample: 'Built-in sample',
     dropPrompt: 'Drop a grouped CSV (group,tasks,...) or per-instance 0/1 CSV (task_id,group,...) here to analyze locally.',
@@ -1328,10 +1332,13 @@ function applyLabels() {
   document.title = t.docTitle;
   $('langBtn').textContent = t.langBtn;
   $('loadCsvBtn').textContent = t.loadCsv;
+  $('downloadSampleBtn').textContent = t.downloadSample;
   $('pickCsvBtn').textContent = t.loadCsv;
   $('resetSampleBtn').textContent = t.resetSample;
   $('resetSampleBtn').hidden = isBuiltInDataset;
-  $('datasetBadge').textContent = isBuiltInDataset ? t.builtInSample : activeSourceName;
+  const hasPresets = Array.isArray(data.presets) && data.presets.length > 1;
+  $('datasetBadge').hidden = hasPresets && isBuiltInDataset;
+  $('datasetBadge').textContent = isBuiltInDataset ? (activeSourceName || t.builtInSample) : activeSourceName;
   $('dropPrompt').textContent = t.dropPrompt;
   $('printBtn').textContent = printMode ? t.printBtnOn : t.printBtnOff;
   $('printBtn').classList.toggle('active-btn', printMode);
@@ -1766,9 +1773,10 @@ function renderHeatmap() {
   const n = models.length;
   const maxNameLen = Math.max(...models.map(m => m.length), 6);
   const leftPad = Math.min(200, Math.max(82, maxNameLen * 7.1 + 14));
-  const topPad = Math.min(155, Math.max(70, maxNameLen * 4.9 + 18));
+  const topPad = Math.max(72, Math.ceil(maxNameLen * 4.9 + 24));
   const cell = n <= 6 ? 56 : n <= 12 ? 44 : 36;
-  const rightPad = 26, bottomPad = 14;
+  const rightPad = Math.ceil(Math.max(26, ...models.map((m, i) => ((i + 0.5) * cell + m.length * 5.6 + 16) - n * cell)));
+  const bottomPad = 14;
   const W = leftPad + n * cell + rightPad;
   const H = topPad + n * cell + bottomPad;
 
@@ -2058,9 +2066,10 @@ function renderBootstrapSection() {
     winMap[b + '\0' + a] = pBgtA;
   }
   const wLeft = Math.min(180, Math.max(76, maxNameLen * 6.5 + 10));
-  const wTop = Math.min(135, Math.max(60, maxNameLen * 4.5 + 14));
+  const wTop = Math.max(66, Math.ceil(maxNameLen * 4.6 + 22));
   const cell = n <= 6 ? 48 : n <= 12 ? 36 : 30;
-  const wW = wLeft + n * cell + 16;
+  const wRight = Math.ceil(Math.max(24, ...models.map((m, i) => ((i + 0.5) * cell + m.length * 5.2 + 16) - n * cell)));
+  const wW = wLeft + n * cell + wRight;
   const wH = wTop + n * cell + 12;
   wSvg.setAttribute('viewBox', `0 0 ${wW} ${wH}`);
   wSvg.style.minWidth = Math.min(wW, 460) + 'px';
@@ -2364,8 +2373,45 @@ function downloadCurrentCsv() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function downloadSampleCsv() {
+  const esc = v => {
+    const str = String(v);
+    return /[",\n\r]/.test(str) ? '"' + str.replace(/"/g, '""') + '"' : str;
+  };
+  const lines = [['group', 'tasks', ...models.map(esc)].join(',')];
+  for (const g of groups) {
+    const n = sizes[g];
+    const row = [esc(g), n, ...models.map(m => Math.round(local[g][m] * n))];
+    lines.push(row.join(','));
+  }
+  const blob = new Blob([lines.join('\n') + '\n'], {type: 'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'mixaudit-sample.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // Wire events
-loadDataset(data, '', true);
+if (Array.isArray(data.presets) && data.presets.length > 1) {
+  const sel = $('presetSelect');
+  sel.hidden = false;
+  sel.replaceChildren();
+  data.presets.forEach((p, idx) => sel.add(new Option(p.label, String(idx))));
+  sel.onchange = () => {
+    const idx = Number(sel.value);
+    const p = data.presets[idx];
+    loadDataset(p.primary ? data : p.data, p.label, true);
+  };
+  loadDataset(data, data.presets[0].label, true);
+} else {
+  loadDataset(data, '', true);
+}
+
+$('downloadSampleBtn').onclick = downloadSampleCsv;
 
 $('langBtn').onclick = () => {
   lang = lang === 'zh' ? 'en' : 'zh';
@@ -2384,7 +2430,14 @@ $('csvFileInput').onchange = ev => {
   if (f) handleCsvFile(f);
   ev.target.value = '';
 };
-$('resetSampleBtn').onclick = () => loadDataset(data, '', true);
+$('resetSampleBtn').onclick = () => {
+  if (Array.isArray(data.presets) && data.presets.length > 1) {
+    $('presetSelect').selectedIndex = 0;
+    loadDataset(data, data.presets[0].label, true);
+  } else {
+    loadDataset(data, '', true);
+  }
+};
 
 const dropBar = $('csvDropBar');
 ['dragenter', 'dragover'].forEach(evName => {

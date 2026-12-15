@@ -395,6 +395,34 @@ class Tests(unittest.TestCase):
         ):
             self.assertIn(token, html)
 
+    def test_bundle_and_v041_polish(self):
+        ex = Path(__file__).parent / "examples"
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "bundled"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                main([
+                    str(ex / "swebench_instances.csv"),
+                    "--primary-label", "SWE-bench",
+                    "--bundle", f"MMLU-Pro={ex / 'mmlu_pro.csv'}",
+                    "-o", str(out_dir),
+                    "--lang", "en",
+                ])
+            html = (out_dir / "index.html").read_text(encoding="utf-8")
+            self.assertEqual(html.count("</script>"), 1)
+            for token in ('id="presetSelect"', 'id="downloadSampleBtn"'):
+                self.assertIn(token, html)
+            m = re.search(r"const data = JSON\.parse\((\".*?\")\);", html)
+            self.assertIsNotNone(m)
+            payload = json.loads(json.loads(m.group(1)))
+            self.assertEqual(len(payload["presets"]), 2)
+            self.assertEqual(payload["presets"][0]["label"], "SWE-bench")
+            self.assertEqual(payload["presets"][1]["label"], "MMLU-Pro")
+            self.assertEqual(len(payload["presets"][1]["data"]["sizes"]), 14)
+
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                main([str(ex / "swebench.csv"), "--bundle", "bad_spec", "-o", str(out_dir)])
+
 
 if __name__ == '__main__':
     unittest.main()

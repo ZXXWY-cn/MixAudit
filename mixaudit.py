@@ -341,7 +341,7 @@ def stability_curve(result, epsilons=(F(1, 100), F(5, 100), F(10, 100), F(20, 10
     return {"total_non_tied": denom, "points": points}
 
 
-def export(result, destination, lang="zh"):
+def export(result, destination, lang="zh", presets=None):
     if lang not in ("zh", "en"):
         raise ValueError("lang must be 'zh' or 'en'")
     folder = Path(destination)
@@ -371,6 +371,8 @@ def export(result, destination, lang="zh"):
                 pct(boot["models"][m]["p_rank1"])) for m in models))
     template = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
     payload = {**result, "lang": lang}
+    if presets:
+        payload["presets"] = presets
     data = json.dumps(payload, default=float, ensure_ascii=True).replace("<", "\\u003c")
     (folder/"index.html").write_text(template.replace("/*DATA*/", json.dumps(data)), encoding="utf-8")
 
@@ -392,6 +394,10 @@ def main(argv=None):
                         help="Paired bootstrap resamples for per-instance CSV (0 to disable)")
     parser.add_argument("--seed", type=int, default=42,
                         help="Random seed for paired bootstrap")
+    parser.add_argument("--primary-label", default=None,
+                        help="Display label for the primary dataset when using --bundle")
+    parser.add_argument("--bundle", action="append", default=[],
+                        help="Additional preset dataset in LABEL=PATH form (repeatable)")
     parser.add_argument("--open", dest="open_browser", action="store_true",
                         help="Open the generated index.html in the default browser")
     args = parser.parse_args(argv)
@@ -401,7 +407,22 @@ def main(argv=None):
             parser.error("Choose a different output folder to preserve your input")
         r = audit(args.csv, min_ratio=args.min_ratio, max_ratio=args.max_ratio,
                   locked=args.locked, bootstrap=args.bootstrap, seed=args.seed)
-        export(r, args.out, lang=args.lang)
+        presets = None
+        if args.bundle:
+            primary_lbl = args.primary_label or args.csv.stem
+            presets = [{"label": primary_lbl, "primary": True}]
+            for spec in args.bundle:
+                if "=" not in spec:
+                    raise ValueError(f"Expected LABEL=PATH for --bundle, got {spec!r}")
+                lbl, b_path = spec.split("=", 1)
+                lbl = lbl.strip()
+                b_path = b_path.strip()
+                if not lbl or not b_path:
+                    raise ValueError(f"Expected non-empty LABEL=PATH for --bundle, got {spec!r}")
+                b_res = audit(Path(b_path), min_ratio=args.min_ratio, max_ratio=args.max_ratio,
+                              bootstrap=args.bootstrap, seed=args.seed)
+                presets.append({"label": lbl, "data": b_res})
+        export(r, args.out, lang=args.lang, presets=presets)
     except (ValueError, OSError, csv.Error) as e:
         parser.error(str(e))
     report_path = (Path(args.out)/"index.html").resolve()
