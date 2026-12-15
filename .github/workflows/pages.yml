@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Build interactive report
-        run: python3 mixaudit.py examples/swebench_instances.csv --primary-label "SWE-bench Verified (500 tasks · 0/1)" --bundle "MMLU-Pro (14 disciplines · 12,002 tasks)=examples/mmlu_pro.csv" --lang en -o _site
+        run: python3 build_demo.py -o _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
