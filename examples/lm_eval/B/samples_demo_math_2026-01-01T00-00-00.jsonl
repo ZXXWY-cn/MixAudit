@@ -1,0 +1,5 @@
+{"doc_id": 4, "doc": {"id": "demo_math4"}, "filter": "none", "acc": 0}
+{"doc_id": 3, "doc": {"id": "demo_math3"}, "filter": "none", "acc": 0}
+{"doc_id": 2, "doc": {"id": "demo_math2"}, "filter": "none", "acc": 0}
+{"doc_id": 1, "doc": {"id": "demo_math1"}, "filter": "none", "acc": 0}
+{"doc_id": 0, "doc": {"id": "demo_math0"}, "filter": "none", "acc": 1}
