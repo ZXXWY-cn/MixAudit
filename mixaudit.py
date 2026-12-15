@@ -18,7 +18,7 @@ def read_counts(path):
     with open(path, encoding="utf-8-sig", newline="") as f:
         reader = csv.reader(f)
         header = [s.strip() for s in next(reader, [])]
-        if len(header) < 4 or header[1] != "tasks":
+        if len(header) < 4 or header[1] not in ("tasks", "units"):
             raise ValueError("Expected group,tasks,model1,model2,...")
         if not all(header) or len(set(header)) != len(header):
             raise ValueError("Column names must be unique and nonempty")
@@ -80,10 +80,12 @@ def read_instances(path):
     return models, sizes, counts, instances
 
 
-def _is_instance_csv(path):
+def _csv_kind(path):
     with open(path, encoding="utf-8-sig", newline="") as f:
         header = [s.strip() for s in next(csv.reader(f), [])]
-    return len(header) >= 4 and header[0] in INSTANCE_ID_COLS and header[1] in INSTANCE_GROUP_COLS
+    if len(header) >= 4 and header[0] in INSTANCE_ID_COLS and header[1] in INSTANCE_GROUP_COLS:
+        return "instances"
+    return "units" if header[1:2] == ["units"] else "tasks"
 
 
 def _solve_transfers(gaps, weights, bounds=None, stop_at_zero=True):
@@ -248,7 +250,8 @@ def paired_bootstrap(instances, order, n_resamples=1000, seed=42):
 def audit(path, min_ratio=None, max_ratio=None, locked=(), bootstrap=1000, seed=42):
     if bootstrap < 0:
         raise ValueError("bootstrap must be >= 0")
-    if _is_instance_csv(path):
+    kind = _csv_kind(path)
+    if kind == "instances":
         models, sizes, counts, instances = read_instances(path)
     else:
         models, sizes, counts = read_counts(path)
@@ -319,7 +322,7 @@ def audit(path, min_ratio=None, max_ratio=None, locked=(), bootstrap=1000, seed=
         "max_ratio": None if max_r is None else float(max_r),
         "locked": sorted(locked_set),
     }
-    return dict(models=order, sizes=sizes, local=local, scenarios=scenarios,
+    return dict(unit="units" if kind == "units" else "tasks", models=order, sizes=sizes, local=local, scenarios=scenarios,
                 thresholds=thresholds, margins=margins, constraints=constraints,
                 rank_intervals=intervals, bootstrap=boot)
 
@@ -363,6 +366,22 @@ def export(result, destination, lang="zh", presets=None):
           ((a,b,pct(gap),pct(cost),status,json.dumps([(g,h,pct(x)) for g,h,x in moves],
            ensure_ascii=False)) for a,b,gap,cost,status,moves in result["margins"]))
     boot = result.get("bootstrap")
+    # Never remove unidentified files, including reports edited by hand.
+    # Archive a prior MixAudit export when the new run has no paired data.
+    old = folder / "bootstrap.csv"
+    if boot is None and old.is_file():
+        with old.open(encoding="utf-8-sig", errors="replace") as f:
+            signature = f.readline(512).rstrip()
+        if signature == "model,score_pct,ci95_low_pct,ci95_high_pct,se_pp,p_rank1_pct":
+            archive = folder / "bootstrap.previous.csv"
+            index = 1
+            while archive.exists():
+                archive = folder / f"bootstrap.previous.{index}.csv"
+                index += 1
+            old.rename(archive)
+            print(f"Archived previous bootstrap results: {archive}")
+        else:
+            print(f"Warning: existing {old} is unrelated to this run. Left unchanged.")
     if boot is not None:
         base_scores = result["scenarios"][0]["scores"]
         write("bootstrap.csv", ["model", "score_pct", "ci95_low_pct", "ci95_high_pct", "se_pp", "p_rank1_pct"],
@@ -403,7 +422,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         protected = ["index.html", "scores.csv", "thresholds.csv", "margins.csv", "bootstrap.csv"]
-        if args.csv.resolve() in [(Path(args.out)/f).resolve() for f in protected]:
+        inputs = [args.csv] + [Path(spec.partition("=")[2].strip()) for spec in args.bundle if "=" in spec]
+        targets = [Path(args.out)/name for name in protected]
+        if any(src.resolve() == dst.resolve() or
+               (src.exists() and dst.exists() and src.samefile(dst))
+               for src in inputs for dst in targets):
             parser.error("Choose a different output folder to preserve your input")
         r = audit(args.csv, min_ratio=args.min_ratio, max_ratio=args.max_ratio,
                   locked=args.locked, bootstrap=args.bootstrap, seed=args.seed)
@@ -426,7 +449,7 @@ def main(argv=None):
     except (ValueError, OSError, csv.Error) as e:
         parser.error(str(e))
     report_path = (Path(args.out)/"index.html").resolve()
-    print(f"{sum(r['sizes'].values())} tasks | {len(r['sizes'])} groups | {len(r['models'])} models")
+    print(f"{sum(r['sizes'].values())} {r['unit']} | {len(r['sizes'])} groups | {len(r['models'])} models")
     c_info = r["constraints"]
     c_parts = []
     if c_info["min_ratio"] is not None:

@@ -10,7 +10,13 @@
 
 MixAudit 是一个零第三方依赖的离线评测排名敏感性分析工具（支持 Python 3.9+ 与纯前端浏览器运行）。只需提供各分组的答对数（或逐题 `0/1` 结果），即可生成双语交互式报告（`中文 / EN`），精确计算最小总变差转移量、受约束可行名次区间、逐题配对 Bootstrap 置信区间，并支持一键导出 SVG 矢量图与 LaTeX（`booktabs`）论文表格。
 
-👉 **[立即打开在线演示](https://zxxwy-cn.github.io/MixAudit/)**（无需安装 Python，支持在 SWE-bench Verified 与 MMLU-Pro 预设间切换，或直接拖入本地 CSV 实时分析）。
+👉 **[在线演示](https://zxxwy-cn.github.io/MixAudit/)** · 也可以拖入自己的 CSV，在浏览器内离线计算。
+
+## 内置数据
+
+运行 `python3 build_demo.py --lang zh`，打开 `mix-report/index.html`。10 个预设包含 SWE-bench Verified、MMLU-Pro、MMLU、BIG-Bench Hard、HumanEval+（EvalPerf 的 29 题子集）、MGSM、MMMU 验证集、LiveCodeBench（难度和季度两个视图）与 SWE-bench Multilingual。命令行导出的 CSV 对应首个数据集。单独分析可运行 `python3 mixaudit.py examples/mmmu.csv`。
+
+`group,units,...` 表示按整数计分单位保存的汇总分数。MMLU 四个领域等权，LiveCodeBench 和 EvalPerf 使用 pass@1。计分单位不能当作题数，也不能用于逐题重采样。[数据来源、换算方法及完整 HumanEval+ 导入说明](examples/SOURCES.md#humaneval-import)。
 
 <p align="center">
   <img src="docs/dashboard.png" alt="MixAudit 交互看板（支持 SWE-bench 与 MMLU-Pro 切换）" width="49%">
@@ -64,7 +70,7 @@ export(res, "my-report", lang="zh")
 - `scores.csv` — 原始加权、各组等权及留一分组的得分与严格反转数。
 - `thresholds.csv` — 仅改变单一分组权重（其余组保持原比例）时的内部打平临界点。
 - `margins.csv` — 当前约束下达到打平所需的精确最小总变差距离（`reversible`、`tie_only`、`infeasible`、`dominant`、`already_tied`）。
-- `bootstrap.csv` — 逐题 `0/1` 输入时额外输出：正确率、95% 置信区间、标准误（pp）与 `P(Rank #1)`。
+- `bootstrap.csv` — 逐题 `0/1` 输入时额外输出：正确率、95% 置信区间、标准误（pp）与 `P(Rank #1)`。 并列第一均计入，合计可能超过 100%。再次运行无重采样的分析时，已识别的旧结果会归档为 `bootstrap.previous*.csv`。
 
 ## 数据来源与协议
 

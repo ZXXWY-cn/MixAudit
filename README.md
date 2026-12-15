@@ -10,7 +10,13 @@ English · [简体中文](README.zh-CN.md)
 
 MixAudit is a zero-dependency, offline Python 3.9+ and browser tool that audits how model rankings change when group weights shift. Give it solved counts per group—or per-instance `0/1` outcomes—and get an interactive bilingual report (`EN / 中文`), exact `Fraction`-based minimum total-variation (TV) margins, constrained rank envelopes, paired bootstrap confidence intervals, publication-ready SVGs, and LaTeX (`booktabs`) tables.
 
-👉 **[Open the Live Demo](https://zxxwy-cn.github.io/MixAudit/)** (no Python install needed — switch between SWE-bench Verified and MMLU-Pro, or drag & drop your own CSV locally in-browser).
+👉 **[Open the Live Demo](https://zxxwy-cn.github.io/MixAudit/)** or drop a CSV into the offline report.
+
+## Built-in datasets
+
+Run `python3 build_demo.py` and open `mix-report/index.html`. Ten presets cover SWE-bench Verified, MMLU-Pro, MMLU, BIG-Bench Hard, HumanEval+ (29-task EvalPerf subset), MGSM, MMMU validation, LiveCodeBench (difficulty and quarter), and SWE-bench Multilingual. CLI exports describe the primary dataset. Run `python3 mixaudit.py examples/mmmu.csv` to export another preset.
+
+The `group,units,...` format stores scaled aggregate scores. MMLU weights four domains equally. LiveCodeBench and EvalPerf use pass@1. Score units cannot be interpreted as question counts or used for paired bootstrap. See [sources and scoring](examples/SOURCES.md) and [full HumanEval+ import](examples/SOURCES.md#humaneval-import).
 
 <p align="center">
   <img src="docs/dashboard.png" alt="MixAudit interactive dashboard with SWE-bench and MMLU-Pro presets" width="49%">
@@ -64,7 +70,7 @@ export(res, "my-report", lang="en")
 - `scores.csv` — original, equal-group, and leave-one-group-out scores (%).
 - `thresholds.csv` — single-group interior tie points when varying one group while keeping remaining weights proportional.
 - `margins.csv` — exact minimum total variation (TV) distance to reach a tie under active bounds (`reversible`, `tie_only`, `infeasible`, `dominant`, `already_tied`).
-- `bootstrap.csv` — emitted for per-instance `0/1` inputs: accuracy, 95% CI, SE (pp), and `P(Rank #1)`.
+- `bootstrap.csv` — emitted for per-instance `0/1` inputs: accuracy, 95% CI, SE (pp), and `P(Rank #1)`. Ties count for every co-leader, so probabilities may sum to more than 100%. A run without bootstrap archives recognized prior exports as `bootstrap.previous*.csv`.
 
 ## Methodology
 

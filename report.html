@@ -344,6 +344,7 @@ const eps = 1e-12;
 
 let models = [], sizes = {}, local = {}, scenarios = [], thresholds = [], margins = [];
 let unconstrainedMargins = [], rankIntervals = [], initialRankIntervals = [], bootstrapData = null;
+let scaled = false;
 let groups = [], total = 0, base = {}, origWeights = {}, equalWeights = {};
 
 let lang = data.lang === 'en' ? 'en' : 'zh';
@@ -372,7 +373,7 @@ const I18N = {
     dropPrompt: '拖拽分组 CSV（group,tasks,...）或逐题 0/1 CSV（task_id,group,...）到此处即可本地即时分析。',
     printBtnOn: '彩色视图',
     printBtnOff: '黑白打印',
-    summary: (t, g, m) => `${t} 道任务  /  ${g} 个分组  /  ${m} 个模型`,
+    summary: (t, g, m) => `${t} ${scaled ? '个计分单位' : '道任务'}  /  ${g} 个分组  /  ${m} 个模型`,
     h1: '测试集换个比例，排名会变吗？',
     subtitle: '调整单组或多组权重，观察模型得分与排序。单组调权时，其余各组按原比例分配剩余权重。',
     copySummary: '复制摘要',
@@ -384,7 +385,7 @@ const I18N = {
     rankHint: '变化以原始分数为基准，单位为百分点。并列时保留相同名次。',
     groupH2: '分组权重',
     reset: '恢复原始占比',
-    groupOpt: g => `${g} · ${sizes[g]} 题`,
+    groupOpt: g => `${g} · ${sizes[g]} ${scaled ? '个计分单位' : '题'}`,
     origin: w => `原占比 ${pct(w)}`,
     clearPreview: '清除',
     previewLabel: txt => `已应用转移预览：${txt}`,
@@ -447,12 +448,12 @@ const I18N = {
     rankEnvSub: '在当前权重约束下，基于两两胜负支配关系保证的最好至最差可能名次区间。',
     rankEnvNote: '竖线为原始名次，横条为 [最好名次, 最差名次] 区间。此区间为两两可达性导出的外包络保证界限。',
     bootH2: '配对 Bootstrap 与抽样不确定性',
-    bootSub: (r, seed) => `基于逐题 0/1 结果的 ${r} 次配对重采样（seed=${seed}），区分「抽样波动」与「分布调权敏感性」。`,
+    bootSub: (r, seed) => `基于逐题 0/1 结果的 ${r} 次配对重采样（seed=${seed}），区分「抽样波动」与「分布调权敏感性」。并列第一均计入，合计可能超过 100%。`,
     bootSubMissing: '需逐题 0/1 输入以启用配对 Bootstrap 置信区间与两两胜率分析。',
     bootMissingNotice: '当前输入为分组汇总数据，缺少模型间逐题共现关系，因此不进行逐题 Bootstrap 推断；请导入包含 task_id,group,model1,model2,... 的逐题 0/1 CSV 以启用 95% 置信区间、排名第一概率与胜率矩阵。',
     bootCiTitle: '模型得分与 95% 配对置信区间',
     winRateTitle: '两两 Bootstrap 胜率矩阵 P(行 > 列)',
-    bootHeads: ['模型', '得分', '95% 置信区间', 'Rank #1 概率', '名次区间'],
+    bootHeads: ['模型', '得分', '95% 置信区间', '第一（含并列）', '名次区间'],
     exportCiSvg: '导出 CI 图',
     exportWinSvg: '导出胜率图',
     bootPairLine: (a, b, lo, hi, pA, pB) => `抽样不确定性（配对 Bootstrap）：${a} − ${b} 分差 95% CI 为 [${lo >= 0 ? '+' : ''}${lo.toFixed(2)}, ${hi >= 0 ? '+' : ''}${hi.toFixed(2)}] pp；P(${a} > ${b}) = ${pA.toFixed(1)}%，P(${b} > ${a}) = ${pB.toFixed(1)}%。`,
@@ -485,7 +486,7 @@ const I18N = {
     dropPrompt: 'Drop a grouped CSV (group,tasks,...) or per-instance 0/1 CSV (task_id,group,...) here to analyze locally.',
     printBtnOn: 'Color view',
     printBtnOff: 'Print B&W',
-    summary: (t, g, m) => `${t} tasks  /  ${g} groups  /  ${m} models`,
+    summary: (t, g, m) => `${t} ${scaled ? 'score units' : 'tasks'}  /  ${g} groups  /  ${m} models`,
     h1: 'Would a different test mix flip the ranking?',
     subtitle: 'Adjust one or multiple group weights to inspect model scores and rank reversals. Single-group mode rescales remaining groups proportionally.',
     copySummary: 'Copy summary',
@@ -494,10 +495,10 @@ const I18N = {
     modes: ['Original share', 'Equal groups', 'Omit selected group', 'Single-group slider', 'Custom multi-group'],
     exportCsv: 'Export CSV',
     colModel: 'Model', colBar: 'Score · 0–100%', colAcc: 'Accuracy', colDelta: 'Delta / pp',
-    rankHint: 'Delta is relative to original task-weighted scores in percentage points. Ties share the same rank.',
+    rankHint: 'Delta is relative to original scores in percentage points. Ties share the same rank.',
     groupH2: 'Group Weights',
     reset: 'Reset original',
-    groupOpt: g => `${g} · ${sizes[g]} tasks`,
+    groupOpt: g => `${g} · ${sizes[g]} ${scaled ? 'score units' : 'tasks'}`,
     origin: w => `Original ${pct(w)}`,
     clearPreview: 'Clear',
     previewLabel: txt => `Transfer preview: ${txt}`,
@@ -534,7 +535,7 @@ const I18N = {
     tieCurrNone: g => `Current mix threshold: no tie as ${g} varies from 0% to 100%.`,
     tieAt: (g, t, b, a) => `Ties when ${g} weight is ${pct(t)}. Below: ${b} leads; above: ${a} leads.`,
     noTie: g => `No strict reversal occurs as ${g} weight varies between 0% and 100%.`,
-    alreadyTied: 'Already tied under original task weights.',
+    alreadyTied: 'Already tied under original weights.',
     dominant: 'One model leads in every group; no reweighting can produce a tie.',
     infeasible: 'Cannot reach a tie under the active weight constraints.',
     minTv: (c, tieOnly) => `Under active bounds, moving ${(100 * c).toFixed(4)}% of total weight reaches a tie.${tieOnly ? ' Tie on boundary only (no strict reversal).' : ''}`,
@@ -558,14 +559,14 @@ const I18N = {
     overviewSub: 'Click any group or pair row to inspect it above.',
     rankEnvH2: 'Feasible Rank Envelopes',
     rankEnvSub: 'Guaranteed [best, worst] rank interval for each model from pairwise dominance across all weight vectors allowed by active constraints.',
-    rankEnvNote: 'Vertical dot marks original task-weighted rank; bar spans [best, worst] feasible ranks (outer pairwise envelope).',
+    rankEnvNote: 'Vertical dot marks original rank; bar spans [best, worst] feasible ranks (outer pairwise envelope).',
     bootH2: 'Paired Bootstrap & Sampling Uncertainty',
-    bootSub: (r, seed) => `${r} paired resamples over shared per-instance 0/1 outcomes (seed=${seed}), separating sampling noise from mix sensitivity.`,
+    bootSub: (r, seed) => `${r} paired resamples over shared per-instance 0/1 outcomes (seed=${seed}), separating sampling noise from mix sensitivity. All co-winners count, so top-rank percentages may sum to more than 100%.`,
     bootSubMissing: 'Requires per-instance 0/1 input to estimate paired sampling uncertainty.',
-    bootMissingNotice: 'Current input is grouped counts only, which lacks per-question model co-occurrence; load a per-instance 0/1 CSV (task_id,group,model1,model2,...) to compute paired 95% CIs, P(Rank #1), and win-rate matrices.',
+    bootMissingNotice: 'Current input is grouped counts only, which lacks per-question model co-occurrence; load a per-instance 0/1 CSV (task_id,group,model1,model2,...) to compute paired 95% CIs, P(Top 1 incl. ties), and win-rate matrices.',
     bootCiTitle: 'Model Accuracy & 95% Paired Bootstrap CI',
     winRateTitle: 'Pairwise Bootstrap Win-Rate Matrix P(row > col)',
-    bootHeads: ['Model', 'Accuracy', '95% CI', 'P(Rank #1)', 'Rank Env.'],
+    bootHeads: ['Model', 'Accuracy', '95% CI', 'P(Top 1 incl. ties)', 'Rank Env.'],
     exportCiSvg: 'Export CI SVG',
     exportWinSvg: 'Export Win SVG',
     bootPairLine: (a, b, lo, hi, pA, pB) => `Sampling uncertainty (paired bootstrap): ${a} − ${b} diff 95% CI = [${lo >= 0 ? '+' : ''}${lo.toFixed(2)}, ${hi >= 0 ? '+' : ''}${hi.toFixed(2)}] pp; P(${a} > ${b}) = ${pA.toFixed(1)}%, P(${b} > ${a}) = ${pB.toFixed(1)}%.`,
@@ -705,6 +706,32 @@ function activeBoundsMap() {
 
 function hasActiveConstraints() {
   return minRatio !== null || maxRatio !== null || lockedGroups.size > 0;
+}
+
+// Project a requested mix onto the bounded simplex. Reserve the selected
+// group first, then redistribute the residual in proportion to the other weights.
+function feasibleMix(request, selected = null) {
+  if (!hasActiveConstraints()) return request;
+  const bounds = activeBoundsMap();
+  const out = Object.create(null);
+  const rest = groups.filter(g => g !== selected);
+  const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x));
+  if (selected !== null) {
+    const [lo,hi] = bounds[selected];
+    const available = i => 1 - rest.reduce((s,g) => s+bounds[g][i],0);
+    out[selected] = clamp(clamp(request[selected],available(1),available(0)),lo,hi);
+  }
+  for (const g of rest) out[g] = clamp(request[g], ...bounds[g]);
+  for (let i=0; i<=rest.length; i++) {
+    const delta = 1 - groups.reduce((s,g) => s+out[g],0);
+    if (Math.abs(delta)<eps) break;
+    const free = rest.filter(g => delta>0 ? out[g]<bounds[g][1] : out[g]>bounds[g][0]);
+    const sum = obj => free.reduce((s,g) => s+obj[g],0);
+    const basis = sum(request)>eps ? request : origWeights;
+    const totalBasis = sum(basis);
+    for (const g of free) out[g] = clamp(out[g]+delta*basis[g]/totalBasis,...bounds[g]);
+  }
+  return out;
 }
 
 function computeRankIntervals() {
@@ -883,7 +910,7 @@ function auditFromCsvText(text) {
     (header[0] === 'task_id' || header[0] === 'instance_id') &&
     ['group', 'repo', 'category', 'subject'].includes(header[1]);
 
-  if (!isInst && (header.length < 4 || header[1] !== 'tasks')) {
+  if (!isInst && (header.length < 4 || !['tasks', 'units'].includes(header[1]))) {
     throw new Error('Expected header group,tasks,model1,model2,... or task_id,group,model1,model2,...');
   }
   if (header.some(h => !h) || new Set(header).size !== header.length) {
@@ -1027,6 +1054,7 @@ function auditFromCsvText(text) {
   const boot = isInst ? runPairedBootstrap(instances, order, 1000, 42) : null;
   return {
     models: order,
+    unit: header[1] === 'units' ? 'units' : 'tasks',
     sizes: rawSizes,
     local: loc,
     scenarios: scList,
@@ -1139,7 +1167,7 @@ function buildAutoSummary() {
   const cNoteZh = hasActiveConstraints() ? `（当前约束：${formatConstraintTag()}）` : '';
   const cNoteEn = hasActiveConstraints() ? ` (under constraints: ${formatConstraintTag()})` : '';
   if (lang === 'zh') {
-    const basePart = `在 ${models.length} 个模型与 ${total} 道任务（${groups.length} 个分组）中，最大分组 ${topGroup} 占比 ${(100 * origWeights[topGroup]).toFixed(1)}%。将各组设为等权后共有 ${eqFlips} 对模型发生严格排名反转` +
+    const basePart = `在 ${models.length} 个模型与 ${total} ${scaled ? '个计分单位' : '道任务'}（${groups.length} 个分组）中，最大分组 ${topGroup} 占比 ${(100 * origWeights[topGroup]).toFixed(1)}%。以无约束等权为参照，共有 ${eqFlips} 对模型发生严格排名反转` +
       (maxOmit.flips.length > 0 ? `；单组移除影响最大的是 ${maxOmitGroup}（${maxOmit.flips.length} 对反转）` : '') + '。';
     let fragilePart;
     if (rev.length > 0) {
@@ -1162,7 +1190,7 @@ function buildAutoSummary() {
     }
     return basePart + fragilePart;
   }
-  const basePart = `Across ${models.length} models and ${total} tasks (${groups.length} groups), the largest group ${topGroup} accounts for ${(100 * origWeights[topGroup]).toFixed(1)}% of tasks. Equal group weighting yields ${eqFlips} strict ranking reversal${eqFlips === 1 ? '' : 's'}` +
+  const basePart = `Across ${models.length} models and ${total} ${scaled ? 'score units' : 'tasks'} (${groups.length} groups), the largest group ${topGroup} accounts for ${(100 * origWeights[topGroup]).toFixed(1)}% of the weight. The unconstrained equal-weight reference yields ${eqFlips} strict ranking reversal${eqFlips === 1 ? '' : 's'}` +
     (maxOmit.flips.length > 0 ? `, and omitting ${maxOmitGroup} causes the most single-group reversals (${maxOmit.flips.length})` : '') + '. ';
   let fragilePart;
   if (rev.length > 0) {
@@ -1181,7 +1209,7 @@ function buildAutoSummary() {
       fragilePart = `All ${dominant.length} non-tied pair${dominant.length === 1 ? ' exhibits' : 's exhibit'} strict dominance across all groups and cannot tie or reverse${tiedTxt}.`;
     }
   } else {
-    fragilePart = `All ${alreadyTied.length} model pair${alreadyTied.length === 1 ? ' is' : 's are'} already tied under original task weights.`;
+    fragilePart = `All ${alreadyTied.length} model pair${alreadyTied.length === 1 ? ' is' : 's are'} already tied under original weights.`;
   }
   return basePart + fragilePart;
 }
@@ -1294,6 +1322,7 @@ function buildLatexTable(kind) {
     lines.push('\\begin{table}[t]', '\\centering', '\\begin{tabular}{rrr}', '\\toprule');
     lines.push('Budget $\\varepsilon$ (\\%) & Reversible Pairs & $V(\\varepsilon)$ (\\%) \\\\', '\\midrule');
     stab.points.forEach(pt => {
+      if (!stab.totalNonTied) { lines.push(`${(100 * pt.eps).toFixed(0)} & -- & N/A \\\\`); return; }
       lines.push(`${(100 * pt.eps).toFixed(0)} & ${pt.reversible}/${stab.totalNonTied} & ${(100 * pt.ratio).toFixed(2)} \\\\`);
     });
     lines.push('\\bottomrule', '\\end{tabular}', '\\caption{Rank stability curve $V(\\varepsilon)$ across total-variation budgets.}', '\\end{table}');
@@ -1303,14 +1332,14 @@ function buildLatexTable(kind) {
     }
     lines.push('\\begin{table}[t]', '\\centering', '\\begin{tabular}{rlrrrl}', '\\toprule');
     if (bootstrapData) {
-      lines.push('Rank & Model & Score (\\%) & 95\\% CI (\\%) & P(Rank \\#1) (\\%) & Rank Env. \\\\', '\\midrule');
+      lines.push('Rank & Model & Score (\\%) & 95\\% CI (\\%) & Top incl. ties (\\%) & Rank Env. \\\\', '\\midrule');
       models.forEach(m => {
         const r = envMap[m] || {orig_rank: '-'};
         const bm = bootstrapData.models[m];
         lines.push(`${r.orig_rank} & ${escapeLatex(m)} & ${(100 * base[m]).toFixed(2)} & [${(100 * bm.ci95[0]).toFixed(2)}, ${(100 * bm.ci95[1]).toFixed(2)}] & ${(100 * bm.p_rank1).toFixed(1)} & ${fmtEnv(m)} \\\\`);
       });
     } else {
-      lines.push('Rank & Model & Score (\\%) & 95\\% CI & P(Rank \\#1) & Rank Env. \\\\', '\\midrule');
+      lines.push('Rank & Model & Score (\\%) & 95\\% CI & Top incl. ties & Rank Env. \\\\', '\\midrule');
       models.forEach(m => {
         const r = envMap[m] || {orig_rank: '-'};
         lines.push(`${r.orig_rank} & ${escapeLatex(m)} & ${(100 * base[m]).toFixed(2)} & --- & --- & ${fmtEnv(m)} \\\\`);
@@ -1365,6 +1394,7 @@ function applyLabels() {
   $('minRatioLbl').textContent = t.minRatioLbl;
   $('maxRatioLbl').textContent = t.maxRatioLbl;
   $('presetNone').textContent = t.presetNone;
+  $('presetLockSmall').hidden = scaled;
   $('presetLockSmall').textContent = t.presetLockSmall;
   $('constraintBadge').textContent = formatConstraintTag();
   $('constraintBadge').className = hasActiveConstraints() ? 'badge' : 'badge ok';
@@ -1424,12 +1454,12 @@ function applyLabels() {
   for (const g of groups) $('group').add(new Option(t.groupOpt(g), g));
   $('group').value = prevGroup;
 
-  const small = groups.filter(g => sizes[g] < 10);
+  const small = scaled ? [] : groups.filter(g => sizes[g] < 10);
   $('warning').textContent = small.length ? t.warning(small) : '';
 
   const gHead = $('groupTblHead');
   gHead.replaceChildren();
-  t.groupHeads.forEach((h, i) => add(gHead, h, i > 0 ? 'num' : '', 'th'));
+  t.groupHeads.forEach((h, i) => add(gHead, scaled && i === 1 ? (lang === "zh" ? "计分单位" : "Score units") : h, i > 0 ? 'num' : '', 'th'));
 
   const fHead = $('fragileTblHead');
   fHead.replaceChildren();
@@ -1495,7 +1525,7 @@ function initMultiSliders() {
         const origRest = total - sizes[g];
         for (const h of others) next[h] = (1 - newVal) * (sizes[h] / origRest);
       }
-      weights = normalizeWeights(next);
+      weights = feasibleMix(normalizeWeights(next),g);
       $('mode').selectedIndex = 4;
       render(false, g);
     };
@@ -1511,7 +1541,7 @@ function syncMultiSliders(skipGroup = null) {
     node.pctEl.textContent = pct(weights[g]);
     node.lockCb.checked = lockedGroups.has(g);
     node.inp.disabled = lockedGroups.has(g);
-    if (g !== skipGroup) {
+    if (g !== skipGroup || hasActiveConstraints()) {
       node.inp.value = (weights[g] * 100).toFixed(2);
     }
   }
@@ -1533,7 +1563,7 @@ function renderChart(a, b, g) {
   $('chartHint').style.display = 'block';
 
   const mode = $('mode').selectedIndex;
-  const isCustomMix = mode === 1 || mode === 4;
+  const isCustomMix = hasActiveConstraints() || mode === 1 || mode === 4;
   $('chartHint').textContent = isCustomMix ? t.chartHintCustom : t.chartHintOrig;
 
   const otherS = isCustomMix
@@ -1682,13 +1712,21 @@ function pair() {
   }
 
   const mode = $('mode').selectedIndex;
-  const isCustomMix = mode === 1 || mode === 4;
+  const isCustomMix = hasActiveConstraints() || mode === 1 || mode === 4;
   const jumpTarget = isCustomMix ? activeTie : (thr ? thr[2] : activeTie);
-  if (jumpTarget !== null) {
+  const allowed = w => {
+    const b = activeBoundsMap();
+    return groups.every(h => w[h]>=b[h][0]-eps && w[h]<=b[h][1]+eps);
+  };
+  if (hasActiveConstraints()) {
+    add(out, lang==='zh' ? '曲线为等比例参考。超出约束的交点不能跳转，调权与导出均遵守约束。' :
+      'The curve is a proportional reference. Infeasible jumps are disabled. Controls and exports honor bounds.', 'tiny');
+  }
+  if (jumpTarget !== null && allowed(computeProportionalWeights(g,jumpTarget))) {
     jumpBtn.hidden = false;
     jumpBtn.onclick = () => {
       activePreview = '';
-      if ($('mode').selectedIndex === 1 || $('mode').selectedIndex === 4) {
+      if (hasActiveConstraints() || $('mode').selectedIndex === 1 || $('mode').selectedIndex === 4) {
         $('mode').selectedIndex = 4;
         weights = computeProportionalWeights(g, jumpTarget);
       } else {
@@ -1864,8 +1902,8 @@ function renderStabilityCurve() {
   stab.points.forEach(pt => {
     const c = add(chips, '', 'chip');
     add(c, `ε = ${Math.round(100 * pt.eps)}%`, 'k');
-    add(c, `${(100 * pt.ratio).toFixed(1)}%`, 'v');
-    add(c, t.stabPairs(pt.reversible, stab.totalNonTied), 'sub');
+    add(c, !stab.totalNonTied ? 'N/A' : `${(100 * pt.ratio).toFixed(1)}%`, 'v');
+    add(c, !stab.totalNonTied ? '—' : t.stabPairs(pt.reversible, stab.totalNonTied), 'sub');
   });
 
   const maxCost = stab.revCosts.length ? stab.revCosts[stab.revCosts.length - 1] : 0.2;
@@ -1873,7 +1911,7 @@ function renderStabilityCurve() {
   const defaultEps = Math.min(0.05, xMax);
   const activeEps = stabInspectEps === null ? defaultEps : Math.min(xMax, Math.max(0, stabInspectEps));
   const activePt = stab.at(activeEps);
-  $('stabReadout').textContent = t.stabReadout(100 * activeEps, 100 * activePt.ratio, activePt.reversible, stab.totalNonTied);
+  $('stabReadout').textContent = !stab.totalNonTied ? 'N/A' : t.stabReadout(100 * activeEps, 100 * activePt.ratio, activePt.reversible, stab.totalNonTied);
 
   const svg = $('stabilitySvg');
   svg.replaceChildren();
@@ -2137,7 +2175,7 @@ function renderOverviewTables() {
     const tr = add(gBody, '', g === gSel ? 'active-row' : '', 'tr');
     add(tr, g, '', 'td');
     const tdN = add(tr, String(sizes[g]), 'num', 'td');
-    if (sizes[g] < 10) add(tdN, t.smallBadge, 'badge', 'span');
+    if (!scaled && sizes[g] < 10) add(tdN, t.smallBadge, 'badge', 'span');
     add(tr, pct(origWeights[g]), 'num', 'td');
     const sc = scenarios.find(x => x.name === 'omit:' + g);
     add(tr, String(sc ? sc.flips.length : 0), 'num', 'td');
@@ -2216,10 +2254,14 @@ function render(fromSlider = false, skipMultiGroup = null) {
     weights = computeSingleWeights(g, weights[g]);
   }
 
+  weights = feasibleMix(weights, mode === 2 || mode === 3 ? g : null);
+  $('slider').disabled = lockedGroups.has(g);
   const w = weights[g];
+  if (hasActiveConstraints()) $('constraintBadge').textContent = formatConstraintTag() +
+    (lang === 'zh' ? ' · 操作按可行范围调整，等权与移除为目标值' : ' · Controls fit bounds, equal/omit are targets');
   $('weight').textContent = pct(w);
   $('origin').textContent = t.origin(orig);
-  if (!fromSlider) $('slider').value = (w * 100).toFixed(2);
+  if (!fromSlider || hasActiveConstraints()) $('slider').value = (w * 100).toFixed(2);
 
   if (activePreview) {
     $('previewPill').hidden = false;
@@ -2228,7 +2270,7 @@ function render(fromSlider = false, skipMultiGroup = null) {
     $('previewPill').hidden = true;
   }
 
-  const s = mode === 0 ? base : mode === 1 ? scenarios[1].scores : scoresFromWeights(weights);
+  const s = mode === 0 ? base : mode === 1 && !hasActiveConstraints() ? scenarios[1].scores : scoresFromWeights(weights);
   const sorted = [...models].sort((a, b) =>
     Math.abs(s[b] - s[a]) > eps ? s[b] - s[a] : models.indexOf(a) - models.indexOf(b)
   );
@@ -2269,6 +2311,7 @@ function render(fromSlider = false, skipMultiGroup = null) {
 }
 
 function onConstraintsChanged() {
+  activePreview = "";
   const rawMin = $('cMinRatio').value.trim();
   const rawMax = $('cMaxRatio').value.trim();
   minRatio = rawMin === '' ? null : Math.min(1, Math.max(0, Number(rawMin)));
@@ -2283,6 +2326,7 @@ function onConstraintsChanged() {
 }
 
 function loadDataset(dataset, sourceName, builtIn = false) {
+  scaled = dataset.unit === 'units';
   models = dataset.models;
   sizes = dataset.sizes;
   local = dataset.local;
@@ -2378,7 +2422,7 @@ function downloadSampleCsv() {
     const str = String(v);
     return /[",\n\r]/.test(str) ? '"' + str.replace(/"/g, '""') + '"' : str;
   };
-  const lines = [['group', 'tasks', ...models.map(esc)].join(',')];
+  const lines = [['group', scaled ? 'units' : 'tasks', ...models.map(esc)].join(',')];
   for (const g of groups) {
     const n = sizes[g];
     const row = [esc(g), n, ...models.map(m => Math.round(local[g][m] * n))];
@@ -2555,9 +2599,9 @@ $('pairChart').onclick = ev => {
   const w = Math.min(1, Math.max(0, (svgX - 50) / (640 - 50 - 18)));
   const g = $('group').value;
   activePreview = '';
-  if ($('mode').selectedIndex === 1 || $('mode').selectedIndex === 4) {
+  if (hasActiveConstraints() || $('mode').selectedIndex === 1 || $('mode').selectedIndex === 4) {
     $('mode').selectedIndex = 4;
-    weights = computeProportionalWeights(g, w);
+    weights = feasibleMix(computeProportionalWeights(g, w), g);
   } else {
     $('mode').selectedIndex = 3;
     weights = computeSingleWeights(g, w);
