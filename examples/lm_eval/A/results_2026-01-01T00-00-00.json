@@ -1,0 +1,20 @@
+{
+  "results": {
+    "demo_math": {
+      "acc,none": 0.8
+    },
+    "demo_text": {
+      "acc,none": 0.0
+    }
+  },
+  "n-samples": {
+    "demo_math": {
+      "original": 5,
+      "effective": 5
+    },
+    "demo_text": {
+      "original": 2,
+      "effective": 2
+    }
+  }
+}
