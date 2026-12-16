@@ -30,4 +30,14 @@ Run `mixaudit audit --joint --paper -o joint-report` for a three-way comparison 
 
 Run `mixaudit audit --edits --group-by repo,repo_size --paper -o sensitivity` for minimum deletion counts, theoretical replacement bounds and a comparison of two partitions of the same items.
 
+Use `mixaudit batch -o batch-demo` to compare ten built-in views across three radial distributions. Use `mixaudit audit results.csv --divergences` for TV, KL and Pearson chi-square tie costs.
+
 [Full documentation](https://github.com/ZXXWY-cn/MixAudit) · [Live demo](https://zxxwy-cn.github.io/MixAudit/) · [Software citation](https://doi.org/10.5281/zenodo.25242319)
+
+## Robustness intervals, sample planning and certificates
+
+```sh
+mixaudit audit --robustness-ci 1000 --allocate 1000 --certificate --paper -o design-demo
+```
+
+Use paired items to estimate bootstrap intervals for minimum TV, V(5%) and minimum KL and plan a new evaluation. Aggregate scores support the standalone certificate. The report shows a fixed snapshot. [Details](https://github.com/ZXXWY-cn/MixAudit/blob/main/docs/design.md)

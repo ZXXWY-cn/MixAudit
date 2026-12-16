@@ -6,6 +6,8 @@ import io
 import math
 import sys
 import mixaudit_paper
+from mixaudit_design import allocate, robustness_ci, certificate, certificate_files, managed_design, write_design
+from mixaudit_experiments import LAWS, divergences, batch
 from bisect import bisect_right
 import webbrowser
 from collections import Counter
@@ -13,7 +15,7 @@ from fractions import Fraction as F
 from itertools import accumulate, combinations
 from pathlib import Path
 
-__version__ = "0.10.0"
+__version__ = "0.12.0"
 DATA = Path(__file__).resolve().parent
 if (DATA / "mixaudit_data").is_dir():
     DATA = DATA / "mixaudit_data"
@@ -424,7 +426,7 @@ def _mulberry32(seed):
         yield (r ^ (r >> 14)) / 4294967296
 
 
-def _draw_mix(w, low, high, free, budget, rng):
+def _draw_mix(w, low, high, free, budget, rng, law="uniform"):
     # Independent relative offsets, centered so the direction sums to zero.
     if len(free) < 2 or not budget:
         return w
@@ -441,7 +443,12 @@ def _draw_mix(w, low, high, free, budget, rng):
         if d[i]:
             edge = high[i] if d[i] > 0 else low[i]
             limit = min(limit, (edge - w[i]) / d[i])
-    radius = next(rng) * min(limit, 2 * budget / norm) if norm > 1e-15 else 0
+    u = next(rng)
+    if law == "center":
+        u = 1 - math.sqrt(1-u)
+    elif law == "edge":
+        u = math.sqrt(u)
+    radius = u * min(limit, 2 * budget / norm) if norm > 1e-15 else 0
     return [v + radius * delta for v, delta in zip(w, d)]
 
 
@@ -474,8 +481,10 @@ def _stratified_scores(strata, w, mix, rng, model_count):
     return original, shifted
 
 
-def simulate(result, draws=10000, budget=0.05, seed=42, joint=False):
+def simulate(result, draws=10000, budget=0.05, seed=42, joint=False, law="uniform"):
     """Bounded radial draws with optional within-group paired resampling."""
+    if law not in LAWS:
+        raise ValueError("Unknown radial law")
     if type(draws) is not int or not 1 <= draws <= 1000000:
         raise ValueError("draws must be an integer from 1 to 1000000")
     if not 0 <= budget <= 1 or type(seed) is not int or not 0 <= seed <= 0xffffffff:
@@ -514,13 +523,13 @@ def simulate(result, draws=10000, budget=0.05, seed=42, joint=False):
         sample_rng = _mulberry32(resample_seed)
         sampled, combined = hits.copy(), hits.copy()
     for _ in range(draws if pairs else 0):
-        mix = _draw_mix(w, low, high, free, budget, rng)
+        mix = _draw_mix(w, low, high, free, budget, rng, law)
         record(hits, [sum(x*y for x,y in zip(mix, row)) for row in rates])
         if joint:
             original, shifted = _stratified_scores(strata, w, mix, sample_rng, len(names))
             record(sampled, original)
             record(combined, shifted)
-    output = dict(method="relative-radial-v1", draws=draws, budget=budget, seed=seed,
+    output = dict(method="relative-radial-v1", law=law, draws=draws, budget=budget, seed=seed,
                   constraints=c, **stats(hits))
     if joint:
         output.update(resampling="paired-within-group-v1", resample_seed=resample_seed,
@@ -552,6 +561,7 @@ def export(result, destination, lang="zh", presets=None):
     folder = Path(destination)
     folder.mkdir(exist_ok=True, parents=True)
     models = result["models"]
+    write_design(result, folder)
 
     def write(name, header, rows):
         with (folder/name).open("w", encoding="utf-8-sig", newline="") as f:
@@ -562,6 +572,7 @@ def export(result, destination, lang="zh", presets=None):
     for name, columns in (
         ("edits", ["leader","challenger","gap","leader_only","challenger_only","delete_tie",
                    "delete_reverse","replace_tie","replace_reverse"]),
+        ("divergences", ["model_a","model_b","status","tv","kl_nats","pearson_chi2"]),
         ("groupings", ["field","groups","smallest","equal_flips","min_tv_pct","v5_pct"]),
     ):
         path = folder/(name+".csv")
@@ -627,6 +638,8 @@ def export(result, destination, lang="zh", presets=None):
         sim_path.write_text(json.dumps(simulation, indent=2) + "\n", encoding="utf-8")
     template = (DATA / "report.html").read_text(encoding="utf-8")
     payload = {**result, "lang": lang}
+    if "certificate" in result:
+        payload["card"] = certificate_files(result["certificate"])["certificate.svg"]
     if presets:
         payload["presets"] = presets
     data = json.dumps(payload, default=float, ensure_ascii=True).replace("<", "\\u003c")
@@ -635,9 +648,11 @@ def export(result, destination, lang="zh", presets=None):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["batch"]:
+        return batch(argv[1:], DATA, __version__, audit, simulate, export)
     if argv[:1] == ["audit"]:
         argv = argv[1:]
-    parser = argparse.ArgumentParser(description=__doc__, prog="mixaudit [audit]")
+    parser = argparse.ArgumentParser(description=__doc__, prog="mixaudit [audit]", epilog="See mixaudit batch --help for multi-dataset experiments.")
     parser.add_argument("--version", action="version", version="mixaudit " + __version__)
     parser.add_argument("--paper", action="store_true",
                         help="Export tables, figures, citation and reproducibility metadata for the primary CSV")
@@ -665,35 +680,55 @@ def main(argv=None):
     parser.add_argument("--group-by", help="Comma-separated group columns between task_id and models")
     parser.add_argument("--edits", action="store_true", help="Compute exact pairwise item edit counts")
     parser.add_argument("--edit-ids", action="store_true", help="Include leader-only task IDs in edits CSV and HTML")
+    parser.add_argument("--robustness-ci", type=int, metavar="N", help="Paired within-group bootstrap draws for TV, V(5%%) and KL")
+    parser.add_argument("--allocate", type=int, metavar="BUDGET", help="Optimize an integer budget for a new benchmark")
+    parser.add_argument("--min-per-group", type=int, default=2, help="Minimum new items per group")
+    parser.add_argument("--costs", type=Path, help="JSON object of per-group integer costs (default 1)")
+    parser.add_argument("--certificate", action="store_true", help="Export a scoped 5%% TV stability certificate")
     parser.add_argument("--joint", action="store_true",
                         help="Compare sampling, reweighting and both (binary CSV, default 1000 draws)")
+    parser.add_argument("--divergences", action="store_true", help="Export minimum KL and Pearson chi-square tie costs")
+    parser.add_argument("--law", choices=LAWS, default="uniform", help="Distribution of distance along each feasible ray")
     parser.add_argument("--simulate", type=int, metavar="N", help="Monte Carlo draws for the primary dataset")
     parser.add_argument("--tv-budget", type=float, default=0.05, help="simulation TV cap in [0,1] (default 0.05)")
     args = parser.parse_args(argv)
+    need_pairs = args.allocate is not None or args.robustness_ci is not None
+    if args.allocate is None and (args.costs or args.min_per_group!=2):
+        parser.error("--costs and --min-per-group require --allocate")
     if args.csv is None:
-        example = "swebench_instances.csv" if args.joint or args.edits or args.edit_ids else "swebench.csv"
+        example = "swebench_instances.csv" if need_pairs or args.joint or args.edits or args.edit_ids else "swebench.csv"
         if args.group_by:
             example = "swebench_groupings.csv"
         args.csv = DATA / "examples" / example
-    if args.joint and args.simulate is None:
+    if (args.joint or args.law != "uniform") and args.simulate is None:
         args.simulate = 1000
     try:
         protected = ["index.html", "scores.csv", "thresholds.csv", "margins.csv", "bootstrap.csv", "simulation.json"]
-        protected.extend(["groupings.csv", "edits.csv"])
+        protected.extend(["groupings.csv", "edits.csv", "divergences.csv"])
         if args.paper:
-            protected.extend(["paper/joint.tex","paper/edits.tex","paper/groupings.tex"])
+            protected.extend(["paper/robustness_ci.tex","paper/allocation.tex","paper/divergences.tex","paper/joint.tex","paper/edits.tex","paper/groupings.tex"])
             protected.extend("paper/" + name for name in mixaudit_paper.FILES)
         inputs = [args.csv] + [Path(spec.partition("=")[2].strip()) for spec in args.bundle if "=" in spec]
+        if args.costs:
+            inputs.append(args.costs)
+        design = Path(args.out)/"design"
+        if design.exists():
+            if any(design.resolve() in src.resolve().parents for src in inputs):
+                parser.error("Choose another output folder to preserve inputs inside design/")
+            if (need_pairs or args.certificate) and not managed_design(design):
+                parser.error("Choose a different output directory to preserve existing design/")
         targets = [Path(args.out)/name for name in protected]
         if any(src.resolve() == dst.resolve() or
                (src.exists() and dst.exists() and src.samefile(dst))
                for src in inputs for dst in targets):
             parser.error("Choose a different output folder to preserve your input")
         r = audit(args.csv, min_ratio=args.min_ratio, max_ratio=args.max_ratio,
-                  locked=args.locked, bootstrap=args.bootstrap, seed=args.seed, retain_pairs=args.joint,
+                  locked=args.locked, bootstrap=args.bootstrap, seed=args.seed, retain_pairs=args.joint or need_pairs,
                   group_by=args.group_by, edits=args.edits, edit_ids=args.edit_ids)
+        if args.divergences:
+            r["divergences"] = divergences(r)
         if args.simulate is not None:
-            r["simulation"] = simulate(r, args.simulate, args.tv_budget, args.seed, joint=args.joint)
+            r["simulation"] = simulate(r, args.simulate, args.tv_budget, args.seed, joint=args.joint, law=args.law)
             event = r["simulation"]["any_flip"]
             if args.joint:
                 sim = r["simulation"]
@@ -705,6 +740,18 @@ def main(argv=None):
             print("Reweighting P(any strict reversal):", "N/A" if event is None else f"{event['probability']:.2%}")
         elif args.tv_budget != 0.05:
             parser.error("--tv-budget requires --simulate")
+        if args.robustness_ci is not None:
+            r["robustness_ci"] = robustness_ci(r,args.robustness_ci,args.seed)
+        if args.allocate is not None:
+            costs = json.loads(args.costs.read_text(encoding="utf-8-sig")) if args.costs else {}
+            r["allocation"] = allocate(r,args.allocate,args.min_per_group,costs)
+            print("Estimated mean paired variance reduction:", format(r["allocation"]["estimated_reduction"],".2%"))
+        if args.certificate:
+            field = r["groupings"][0]["field"] if r.get("groupings") else None
+            r["certificate"] = certificate(r,args.csv,__version__,field)
+        if need_pairs and not args.joint:
+            for view in [r,*r.get("alternatives",[])]:
+                view.pop("strata",None)
         presets = None
         if args.bundle:
             primary_lbl = args.primary_label or args.csv.stem

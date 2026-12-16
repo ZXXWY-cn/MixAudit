@@ -13,6 +13,23 @@ MixAudit is a zero-dependency, offline Python 3.9+ and browser tool that audits 
 
 👉 **[Open the Live Demo](https://zxxwy-cn.github.io/MixAudit/)** or drop a CSV into the offline report.
 
+## Robustness intervals, sample planning and certificates
+
+```sh
+python3 mixaudit.py audit --robustness-ci 1000 --allocate 1000 --certificate --paper -o design-demo
+```
+
+Use paired items to estimate bootstrap intervals for minimum TV, V(5%) and minimum KL and plan a new evaluation. Aggregate scores support the standalone certificate. The report shows a fixed snapshot. [Details](docs/design.md)
+
+## Divergences and batch experiments
+
+```sh
+python3 mixaudit.py batch --simulate 10000 -o batch-demo
+python3 mixaudit.py audit results.csv --divergences --law edge --simulate 10000 --paper -o single
+```
+
+The first command compares ten views of nine benchmarks. Open batch-demo/index.html. The second computes separate TV, forward KL and Pearson chi-square tie minima for one dataset. Compare short, uniform and long radial shifts with center, uniform and edge. [Definitions, commands and interpretation](docs/experiments.md).
+
 ## Minimum item edits and grouping sensitivity
 
 ```sh

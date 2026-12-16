@@ -26,9 +26,19 @@ mixaudit = "mixaudit:main"
 path = "mixaudit.py"
 
 [tool.hatch.build.targets.wheel]
-only-include = ["mixaudit.py", "mixaudit_paper.py"]
+only-include = ["mixaudit.py", "mixaudit_paper.py", "mixaudit_experiments.py", "mixaudit_design.py"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"examples/SOURCES.md" = "mixaudit_data/examples/SOURCES.md"
+"examples/swebench_multilingual.csv" = "mixaudit_data/examples/swebench_multilingual.csv"
+"examples/mmmu.csv" = "mixaudit_data/examples/mmmu.csv"
+"examples/mmlu_pro.csv" = "mixaudit_data/examples/mmlu_pro.csv"
+"examples/mmlu.csv" = "mixaudit_data/examples/mmlu.csv"
+"examples/mgsm.csv" = "mixaudit_data/examples/mgsm.csv"
+"examples/livecodebench_time.csv" = "mixaudit_data/examples/livecodebench_time.csv"
+"examples/livecodebench.csv" = "mixaudit_data/examples/livecodebench.csv"
+"examples/evalperf_humaneval.csv" = "mixaudit_data/examples/evalperf_humaneval.csv"
+"examples/bbh.csv" = "mixaudit_data/examples/bbh.csv"
 "examples/swebench_groupings.csv" = "mixaudit_data/examples/swebench_groupings.csv"
 "examples/swebench_instances.csv" = "mixaudit_data/examples/swebench_instances.csv"
 "report.html" = "mixaudit_data/report.html"

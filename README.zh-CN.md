@@ -13,6 +13,23 @@ MixAudit 是一个零第三方依赖的离线评测排名敏感性分析工具�
 
 👉 **[在线演示](https://zxxwy-cn.github.io/MixAudit/)** · 也可以拖入自己的 CSV，在浏览器内离线计算。
 
+## 排名稳健性区间、样本分配与证书
+
+```sh
+python3 mixaudit.py audit --robustness-ci 1000 --allocate 1000 --certificate --paper -o design-demo
+```
+
+逐题配对数据可估计最小 TV、V(5%) 和最小 KL 的组内 Bootstrap 区间，并按预算分配下一轮题数。仅有汇总分数时可单独生成证书。网页展示生成时的快照。 [Details](docs/design.md)
+
+## 散度分析与批量实验
+
+```sh
+python3 mixaudit.py batch --simulate 10000 -o batch-demo
+python3 mixaudit.py audit results.csv --divergences --law edge --simulate 10000 --paper -o single
+```
+
+第一条命令批量运行 9 个基准的 10 个视图，打开 batch-demo/index.html 查看结果。第二条命令对单个 CSV 分别求 TV、KL 和 Pearson χ² 的最小打平代价。三个量的尺度不同。center、uniform、edge 分别偏向短距离、均匀距离和长距离，均使用同一 TV 上限。[公式与指标解释](docs/experiments.md)
+
 ## 最少修改题数与分组敏感性
 
 ```sh

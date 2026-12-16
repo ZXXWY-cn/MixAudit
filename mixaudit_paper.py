@@ -142,12 +142,20 @@ def write(r, curve, source, folder, version):
         'Weight constraints relative to the original shares (null means no additional bound)\n\n'
         + '    ' + json.dumps(c, ensure_ascii=False),
     ]
+    if "divergences" in r:
+        summary["divergences"] = ["KL(q||p) in nats", "Pearson chi-square(q||p)"]
+        methods.append("For each pair we separately minimized forward KL in nats and Pearson chi-square "
+                       "from perturbed to baseline shares subject to a score tie and the same active bounds. "
+                       "See divergences.csv for costs and feasibility.")
     if boot:
         methods.append(f'We used {boot["resamples"]} paired bootstrap resamples of shared observations '
                        f'(seed {boot["seed"]}) for percentile 95% intervals on original scores.')
     if sim:
+        law = sim.get("law","uniform")
+        summary["simulation"]["law"] = law
+        radial = {"uniform":"uniform", "center":"Beta(1,2)", "edge":"Beta(2,1)"}[law]
         methods.append(f'We sampled {sim["draws"]} relative directions centered by original weights '
-                       f'and uniform distances along feasible rays (TV cap {_pct(sim["budget"])}%, '
+                       f'and {radial} fractions of each feasible ray (TV cap {_pct(sim["budget"])}%, '
                        f'seed {sim["seed"]}). Wilson intervals describe Monte Carlo error under this law only.')
     if sim and "joint" in sim:
         summary["simulation"].update({k:sim[k] for k in ("resampling","resample_seed","singleton_groups")})
@@ -206,7 +214,40 @@ def write(r, curve, source, folder, version):
             "minimum deletions to reverse, retaining at least one item. Dashes denote impossibility. "
             "Replacement bounds allow arbitrary binary outcomes on new items. Both analyses use "
             "unconstrained item counts.\n")
-    for stem in ("joint", "edits", "groupings"):
+    if "divergences" in r:
+        rev = sorted((x for x in r["divergences"] if x["status"]=="reversible"),
+                     key=lambda x:x["tv"])[:10]
+        rows = [[_tex(x["model_a"]),_tex(x["model_b"]),*(format(x[k],".6g")
+                 for k in ("tv","kl_nats","pearson_chi2"))] for x in rev]
+        files["divergences.tex"] = _table(["Leader","Challenger","TV","KL (nats)",r"Pearson $\chi^2$"],rows)
+        files["methodology.md"] += "\nThe divergence table shows up to ten strictly reversible pairs by ascending TV (fraction).\n"
+    if "robustness_ci" in r:
+        ci=r["robustness_ci"]
+        summary["robustness_ci"]=ci
+        rows=[]
+        for name,m in ci["metrics"].items():
+            label={"min_tv":"Min TV","min_kl_nats":"Min KL (nats)","v5":r"$V(5\%)$"}[name]
+            def fmt(x):
+                return "N/A" if x is None else format(x,".6g")
+            rows.append([label,fmt(m["estimate"]),*(fmt(x) for x in m["ci95"] or [None,None]),
+                         str(m["valid"]),str(m["undefined"])])
+        files["robustness_ci.tex"]=_table(["Metric","Estimate","2.5th","97.5th","Valid","Undefined"],rows)
+        files["methodology.md"]+=(f'\nWe resampled paired outcomes within groups {ci["draws"]} times '
+            f'(seed {ci["seed"]}), recomputing ranks, non-tied pairs and reversibility. '
+            'TV and V are fractions. Minima consider strictly reversible pairs only. '
+            'We report descriptive percentile intervals conditional on defined draws. '
+            f'Singleton groups ({len(ci["singletons"])}) have no within-group resampling variation.\n')
+    if "allocation" in r:
+        plan=r["allocation"]
+        summary["allocation"]=plan
+        files["allocation.tex"]=_table(["Group","Pilot","Weight","Cost","Reference","Planned"],
+            [[_tex(g["group"]),str(g["pilot"]),format(g["weight"],".5f"),str(g["cost"]),
+              str(g["baseline"]),str(g["recommended"])] for g in plan["groups"]])
+        files["methodology.md"]+=(f'\nFor a fresh evaluation with budget {plan["budget"]} and minimum '
+            f'{plan["minimum"]} items per group, we minimized the estimated average variance of pairwise '
+            'score differences with fixed target shares. Within-group variances were shrunk toward the '
+            'pooled estimate using two prior degrees of freedom. The projected variance change is model-based.\n')
+    for stem in ("robustness_ci","allocation","joint", "edits", "groupings", "divergences"):
         if stem+".tex" in files or not (folder/(stem+".tex")).is_file():
             continue
         prior = folder / "reproducibility.json"

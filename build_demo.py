@@ -25,7 +25,7 @@ if __name__ == "__main__":
     presets = iter(PRESETS.items())
     name, label = next(presets)
     argv = [str(EXAMPLES / "swebench_groupings.csv"), "--edits", "--group-by", "repo,repo_size", "--primary-label", label,
-            "--lang", args.lang, "-o", args.out, "--simulate", "10000", "--joint"]
+            "--lang", args.lang, "-o", args.out, "--simulate", "10000", "--robustness-ci", "1000", "--allocate", "1000", "--certificate", "--joint"]
     for name, label in presets:
         argv.extend(["--bundle", f"{label}={EXAMPLES / (name + '.csv')}"])
     main(argv)

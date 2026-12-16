@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from build_demo import EXAMPLES, PRESETS
-from mixaudit import _draw_mix, _mulberry32, audit, main, simulate, stability_curve
+from mixaudit import divergences, _draw_mix, _mulberry32, audit, main, simulate, stability_curve
 
 
 class RobustnessTests(unittest.TestCase):
@@ -93,6 +93,8 @@ console.log(JSON.stringify(cases.map(c=>{
   recomputeMargins();
   const job=simulationJob(300,.2,123,r.strata); job.step(17); job.step(283);
   return {models,sizes,local,scenarios,bootstrap:r.bootstrap,thresholds:r.thresholds,
+    divergences:margins.map(m=>pairDivergences(m[0],m[1],m[4])),
+    laws:['center','edge'].map(law=>{const x=simulationJob(80,.15,12,null,law); x.step(80);return x.result();}),
     margins:margins.map(m=>m.slice(0,5)),rankIntervals,
     stability:stabilityMetrics().points,simulation:job.result()};
 })));
@@ -113,6 +115,8 @@ console.log(JSON.stringify(cases.map(c=>{
                               stability=[dict(eps=v["epsilon"],reversible=v["reversible"],ratio=v["ratio"])
                                          for v in stability_curve(r)["points"]],
                               simulation=simulate(r,300,.2,123,joint="strata" in r))
+                fields["divergences"] = [[v["kl_nats"],v["pearson_chi2"]] for v in divergences(r)]
+                fields["laws"] = [simulate(r,80,.15,12,law=law) for law in ("center","edge")]
                 expected.append(fields)
         raw = subprocess.check_output(["node",str(script)],input=json.dumps(cases).encode(),timeout=60)
         actual = json.loads(raw)

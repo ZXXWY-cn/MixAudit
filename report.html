@@ -244,6 +244,7 @@ tbody tr.active-row{background:#eef7f5}
     <svg id="stabilitySvg" viewBox="0 0 640 220" role="img" aria-label="Rank stability curve"></svg>
   </div>
 </section>
+<section id="designPanel" hidden></section>
 <section id="partitionPanel" hidden>
   <div class="line"><h2 id="partitionTitle"></h2><select id="partitionSelect" aria-label="Grouping"></select></div>
   <p id="partitionNote"></p>
@@ -258,6 +259,7 @@ tbody tr.active-row{background:#eef7f5}
   <div class="line"><h2 id="mcTitle"></h2><button id="mcSave" class="sm" hidden>JSON ↓</button></div>
   <small id="mcExplain"></small>
   <div class="actions" style="margin:14px 0;flex-wrap:wrap">
+    <label><span id="mcLawLabel"></span> <select id="mcLaw"><option value="uniform"></option><option value="center"></option><option value="edge"></option></select></label>
     <label><span id="mcNLabel"></span> <input type="number" id="mcN" min="1" max="1000000" value="10000" style="width:100px"></label>
     <label><span id="mcTVLabel"></span> <input type="number" id="mcTV" min="0" max="100" step="any" value="5" style="width:85px"> %</label>
     <label><span id="mcSeedLabel"></span> <input type="number" id="mcSeed" min="0" max="4294967295" value="42" style="width:118px"></label>
@@ -835,7 +837,7 @@ function frequency(count, draws) {
 
 // Snapshot bounds and rates. Advance identical independent draws in UI-sized batches.
 let pairedStrata=null;
-function simulationJob(draws, budget, seed, strata=null) {
+function simulationJob(draws, budget, seed, strata=null, law='uniform') {
   const keys=[...groups].sort(), bounds=activeBoundsMap(), rand=mulberry32(seed);
   const w=keys.map(g=>origWeights[g]), d=w.map(()=>0);
   const free=keys.map((g,i)=>i).filter(i=>!lockedGroups.has(keys[i]));
@@ -888,7 +890,9 @@ function simulationJob(draws, budget, seed, strata=null) {
       norm+=Math.abs(d[i]);
       if (d[i]) limit=Math.min(limit,(bounds[keys[i]][d[i]>0?1:0]-w[i])/d[i]);
     }
-    const radius=free.length>1 && norm>1e-15 ? rand()*Math.min(limit,2*budget/norm) : 0;
+    const u=rand();
+    const fraction=law==='center'?1-Math.sqrt(1-u):law==='edge'?Math.sqrt(u):u;
+    const radius=free.length>1 && norm>1e-15 ? fraction*Math.min(limit,2*budget/norm) : 0;
     const mix=w.map((v,i)=>v+radius*d[i]);
     record(shifted,rates.map(row=>row.reduce((s,y,i)=>s+mix[i]*y,0)));
     if (rows) pairedDraw(mix);
@@ -901,7 +905,7 @@ function simulationJob(draws, budget, seed, strata=null) {
       return done;
     },
     result() {
-      const out={method:'relative-radial-v1',draws,budget,seed,constraints,...stats(shifted)};
+      const out={method:'relative-radial-v1',law,draws,budget,seed,constraints,...stats(shifted)};
       if (rows) Object.assign(out,{resampling:'paired-within-group-v1',resample_seed:sampleSeed,
         singleton_groups:keys.filter(g=>strata[g].length===1),sampling:stats(sampled),joint:stats(combined)});
       return out;
@@ -914,8 +918,11 @@ function showSimulation() {
   const zh=lang==='zh', table=$('mcTable');
   $('mcTitle').textContent=zh?'蒙特卡洛排名反转概率':'Monte Carlo reversal probabilities';
   $('mcExplain').textContent=zh?
-    '从原始占比出发，随机生成相对调权方向，在当前约束与 TV 上限内沿该方向均匀取距离。排除原始并列，仅计严格反转。95% Wilson 区间仅反映模拟误差，结果取决于采样分布。':
-    'From original weights, sample relative directions and a uniform distance along each feasible ray under active bounds and the TV cap. Strict reversals exclude baseline ties. The 95% Wilson intervals quantify simulation error only, conditional on this sampling law.';
+    '从原始占比出发，随机生成相对调权方向，在当前约束与 TV 上限内按所选分布抽取可行距离的比例。排除原始并列，仅计严格反转。95% Wilson 区间仅反映模拟误差，结果取决于采样分布。':
+    'From original weights, sample relative directions and a fraction of each feasible ray using the selected law under active bounds and the TV cap. Strict reversals exclude baseline ties. The 95% Wilson intervals quantify simulation error only, conditional on this sampling law.';
+  $('mcLawLabel').textContent=zh?'扰动距离':'Radial law';
+  const laws=zh?['均匀','偏小 · Beta(1,2)','偏大 · Beta(2,1)']:['Uniform','Center · Beta(1,2)','Edge · Beta(2,1)'];
+  laws.forEach((name,i)=>$('mcLaw').options[i].textContent=name);
   $('mcNLabel').textContent=zh?'模拟次数':'Draws';
   $('mcTVLabel').textContent=zh?'TV 上限':'TV cap';
   $('mcSeedLabel').textContent=zh?'随机种子':'Seed';
@@ -970,7 +977,7 @@ function resetSimulation(result=null) {
   mcTicket++;
   mcResult=result;
   if (result) {
-    $('mcN').value=result.draws; $('mcTV').value=result.budget*100; $('mcSeed').value=result.seed;
+    $('mcLaw').value=result.law||'uniform'; $('mcN').value=result.draws; $('mcTV').value=result.budget*100; $('mcSeed').value=result.seed;
   }
   showSimulation();
 }
@@ -1109,7 +1116,71 @@ function auditFromCsvText(text, fieldText='') {
 }
 
 let partitionRoot=null, partitionIndex=0;
+function renderDesign() {
+  const host=$('designPanel'), zh=lang==='zh';
+  host.replaceChildren();
+  const r=partitionIndex ? null : partitionRoot;
+  host.hidden=!(r && (r.robustness_ci || r.allocation || r.certificate));
+  if (host.hidden) return;
+  add(host,zh?'初始设置下的分析快照':'Analysis at original settings','','h2');
+  add(host,zh?'以下内容记录生成报告时的参数，不随网页调权变化。':'These results use the original audit settings and stay fixed during interactive changes.','','p');
+  function button(title,name,body) {
+    const btn=add(host,title,'sm','button');
+    btn.onclick=()=>{
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([body],{type:name.endsWith('.svg')?'image/svg+xml':'application/json'}));
+      link.download=name; link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+    };
+  }
+  function table(head, rows) {
+    const box=add(host,'','table-box');
+    box.style.cssText='overflow:auto;max-height:330px;margin:12px 0';
+    const t=add(box,'','','table'), th=t.createTHead().insertRow();
+    for(const label of head) add(th,label,'','th');
+    const body=t.createTBody();
+    for(const row of rows) {
+      const tr=body.insertRow();
+      row.forEach((x,i)=>add(tr,x,i?'num':'','td'));
+    }
+  }
+  const ci=r.robustness_ci;
+  if(ci) {
+    add(host,zh?'稳健性指标 · 95% Bootstrap 区间':'Robustness · 95% bootstrap intervals','','h3');
+    add(host,(zh?'组内配对重采样次数 ':'Within-group paired resamples ')+ci.draws+
+      (zh?'。区间仅基于指标有定义的重复，不保证标称覆盖率。':' · Percentiles use defined draws only. Nominal coverage is not guaranteed.'),'tiny');
+    const rows=Object.entries(ci.metrics).map(([key,v])=>{
+      const fmt=x=>x==null?'N/A':key==='min_kl_nats'?x.toPrecision(5):(100*x).toFixed(4)+'%';
+      return [({min_tv:'Min TV',v5:'V(5%)',min_kl_nats:'Min KL (nats)'})[key],fmt(v.estimate),
+              v.ci95?v.ci95.map(fmt).join(' – '):'N/A',v.valid,v.undefined];
+    });
+    table(zh?['指标','估计值','区间','有效','无定义']:['Metric','Estimate','Interval','Valid','Undefined'],rows);
+    if(ci.singletons.length) add(host,(zh?'无法反映组内变化的单题组：':'Singletons with no resampling variation: ')+ci.singletons.join(', '),'tiny');
+    button('JSON ↓','robustness_ci.json',JSON.stringify(ci,null,2));
+  }
+  const plan=r.allocation;
+  if(plan) {
+    add(host,zh?'下一轮评测的样本分配':'Sample allocation for a new evaluation','','h3');
+    add(host,(zh?'预算使用 ':'Budget used ')+plan.spent+' / '+plan.budget+
+      (zh?' · 相对按比例分配的预计平均模型对分差方差降幅 ':' · Estimated reduction in mean pair-gap variance vs proportional allocation ')+pct(plan.estimated_reduction));
+    add(host,zh?'保持原始目标权重。按各组建议数量重新抽题后，仍按目标权重计算模型成绩。':'Retain the target weights when scoring the newly sampled items.','tiny');
+    table(zh?['分组','已有题数','目标权重','单价','按比例','建议题数']:['Group','Pilot','Weight','Cost','Proportional','Recommended'],
+      plan.groups.map(g=>[g.group,g.pilot,pct(g.weight),g.cost,g.baseline,g.recommended]));
+    button('JSON ↓','allocation.json',JSON.stringify(plan,null,2));
+  }
+  if(r.certificate) {
+    add(host,zh?'排名稳定性证书':'Ranking stability certificate','','h3');
+    const image=add(host,'','','img');
+    image.style.cssText='width:100%;max-width:800px;display:block;margin:12px 0';
+    image.alt=r.certificate.scope;
+    image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(r.card);
+    button('SVG ↓','certificate.svg',r.card);
+    button('JSON ↓','certificate.json',JSON.stringify(r.certificate,null,2));
+  }
+}
+
 function renderPartitions() {
+  renderDesign();
   const zh=lang==='zh', root=partitionRoot;
   const summary=root.groupings, edits=root.edits;
   function table(id, titles, rows) {
@@ -1913,6 +1984,64 @@ function renderChart(a, b, g) {
   return {activeTie, a0, a1, b0, b1, isCustomMix};
 }
 
+function pairDivergences(a,b,status) {
+  if (status==='already_tied') return [0,0];
+  if (!['reversible','tie_only'].includes(status)) return [null,null];
+  if (base[a]<base[b]) [a,b]=[b,a];
+  const bounds=activeBoundsMap(), p=groups.map(g=>origWeights[g]);
+  const gap=groups.map(g=>local[g][a]-local[g][b]);
+  const low=groups.map(g=>bounds[g][0]), high=groups.map(g=>bounds[g][1]);
+  const q=low.slice(), sum=xs=>xs.reduce((s,x)=>s+x,0);
+  let remaining=1-sum(low), cutoff=0;
+  const sorted=gap.map((g,i)=>i).sort((i,j)=>gap[i]-gap[j]);
+  for(let k=0;k<sorted.length;) {
+    cutoff=gap[sorted[k]];
+    const ids=[];
+    while(k<sorted.length && Math.abs(gap[sorted[k]]-cutoff)<1e-15) {
+      const i=sorted[k++];
+      if(low[i]<high[i]) ids.push(i);
+    }
+    if(!ids.length) continue;
+    const room=sum(ids.map(i=>high[i]-low[i]));
+    if(remaining>room+1e-14) {
+      for(const i of ids) q[i]=high[i];
+      remaining-=room;
+    } else {
+      const factor=(remaining+sum(ids.map(i=>low[i])))/sum(ids.map(i=>p[i]));
+      for(const i of ids) q[i]=Math.min(high[i],Math.max(low[i],p[i]*factor));
+      break;
+    }
+  }
+  function solve(kl) {
+    function tilted(beta) {
+      const shifts=gap.map(g=>beta*(g-cutoff));
+      let left=Math.min(...shifts),right=Math.max(...shifts);
+      for(let k=0;k<58;k++) {
+        const alpha=(left+right)/2;
+        for(let i=0;i<p.length;i++) {
+          const d=alpha-shifts[i];
+          q[i]=Math.min(high[i],Math.max(low[i],p[i]*(kl?Math.exp(Math.min(700,d)):1+d)));
+        }
+        const err=sum(q)-1;
+        if(Math.abs(err)<2e-15) break;
+        if(err>0) right=alpha; else left=alpha;
+      }
+      return sum(q.map((x,i)=>x*gap[i]));
+    }
+    if(status!=='tie_only') {
+      let lo=0,hi=1;
+      for(let k=0;k<64 && tilted(hi)>0;k++) hi*=2;
+      for(let k=0;k<56;k++) {
+        const beta=(lo+hi)/2;
+        if(tilted(beta)>0) lo=beta; else hi=beta;
+      }
+    }
+    if(Math.abs(sum(q)-1)>1e-9 || Math.abs(sum(q.map((x,i)=>x*gap[i])))>1e-9) return null;
+    return Math.max(0,sum(q.map((x,i)=>kl?(x?x*Math.log(x/p[i]):0):(x-p[i])**2/p[i])));
+  }
+  return [solve(true),solve(false)];
+}
+
 function pair() {
   const a = $('a').value, b = $('b').value, g = $('group').value, out = $('answer');
   const t = I18N[lang];
@@ -1958,6 +2087,10 @@ function pair() {
       : status === 'infeasible'
         ? t.infeasible
         : t.minTv(c, status === 'tie_only'));
+  const [kl,chi]=pairDivergences(a,b,status);
+  const fmtD=x=>x===null?'—':Number(x.toPrecision(6)).toString();
+  add(out,(lang==='zh'?'独立最小打平散度':'Separate tie minima')+
+    ' · KL(q‖p) '+fmtD(kl)+' nats · Pearson χ²(q‖p) '+fmtD(chi),'tiny');
   for (const [from, to, x] of moves) {
     add(out, `${from} → ${to}　${(100 * x).toFixed(4)}%`, 'tiny');
   }
@@ -2711,7 +2844,7 @@ function downloadSampleCsv() {
 
 // Wire events
 $('partitionSelect').onchange=()=>loadDataset(partitionRoot,activeSourceName,isBuiltInDataset,$('partitionSelect').selectedIndex);
-for (const id of ['mcN','mcTV','mcSeed','mcJoint']) $(id).oninput=()=>resetSimulation();
+for (const id of ['mcN','mcTV','mcSeed','mcJoint','mcLaw']) $(id).oninput=()=>resetSimulation();
 $('mcRun').onclick=()=>{
   for (const id of ['mcN','mcTV','mcSeed']) {
     $(id).required=true;
@@ -2720,7 +2853,7 @@ $('mcRun').onclick=()=>{
   resetSimulation();
   const ticket=mcTicket, n=Number($('mcN').value);
   const input=$('mcJoint').checked ? pairedStrata : null;
-  const job=simulationJob(n,Number($('mcTV').value)/100,Number($('mcSeed').value),input);
+  const job=simulationJob(n,Number($('mcTV').value)/100,Number($('mcSeed').value),input,$('mcLaw').value);
   const batch=Math.max(1,Math.min(500,Math.floor(200000/(models.length*(groups.length+models.length+(input ? total : 0))))));
   function advance() {
     if (ticket!==mcTicket) return;
