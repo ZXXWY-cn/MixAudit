@@ -12,6 +12,7 @@ Use a separate output directory for each experiment. The paper files describe th
 | File under paper/ | Interpretation |
 | --- | --- |
 | edits.tex and groupings.tex | Optional [edit and partition tables](edits.md) |
+| divergences.tex | Optional [minimum divergence table](experiments.md) |
 | joint.tex | Optional any-pair comparison for [joint analysis](joint.md) |
 | results.tex | Original and equal-weight scores, outer rank bounds and optional paired bootstrap intervals for original scores |
 | stability_table.tex | Reversible pairs at 1%, 5%, 10% and 20% TV. An all-tied baseline produces N/A. |
@@ -63,3 +64,5 @@ python3 -m pip install build twine
 python3 -m build
 python3 -m twine check --strict dist/*
 ```
+
+With --robustness-ci and --allocate, Paper Mode also writes robustness_ci.tex and allocation.tex. TV and V are fractions. See [assumptions](design.md).

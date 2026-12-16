@@ -8,7 +8,7 @@ Read `simulation.json` or open `index.html`. The TV argument is a fraction and t
 
 ### What was sampled?
 
-The law named `relative-radial-v1` keeps each observed group score fixed. In each independent draw, begin at the original weights w and leave locked groups unchanged.
+For other distance laws see [batch experiments](experiments.md). The default law named `relative-radial-v1` keeps each observed group score fixed. In each independent draw, begin at the original weights w and leave locked groups unchanged.
 
 1. Draw one uniform number u in [0,1) per unlocked group in UTF-16 sort order using Mulberry32. Compute the weighted mean m of those numbers over unlocked groups only.
 2. Set d = w × (u − m) for each unlocked group and zero elsewhere. The entries sum to zero. This gives larger groups larger typical absolute changes.
