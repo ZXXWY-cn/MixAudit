@@ -13,6 +13,36 @@ MixAudit is a zero-dependency, offline Python 3.9+ and browser tool that audits 
 
 👉 **[Open the Live Demo](https://zxxwy-cn.github.io/MixAudit/)** or drop a CSV into the offline report.
 
+## Minimum item edits and grouping sensitivity
+
+```sh
+python3 mixaudit.py --group-by repo,repo_size --edits --paper -o sensitivity
+```
+
+Compare two partitions of the same 500 SWE-bench Verified items. See edits.csv for exact deletion counts and worst-case replacement bounds. Use groupings.csv and the interactive selector to compare partitions. For custom binary data specify all grouping columns between task_id and the model columns. [Examples, formulas and limitations](docs/edits.md).
+
+## Joint uncertainty analysis
+
+Run the bundled paired SWE-bench Verified example from source. After installation replace `python3 mixaudit.py` with `mixaudit audit`.
+
+```sh
+python3 mixaudit.py --joint --simulate 10000 --tv-budget 0.05 --seed 42 --paper -o joint-report
+```
+
+Compare sampling alone, reweighting alone and both together for each model pair and for any reversal. Requires per-item binary observations. Joint reports include grouped outcome vectors without item IDs. Review before sharing. [Methods, example results and limitations](docs/joint.md).
+
+## Install and export paper materials
+
+Run these commands from a source checkout. Once installed, the CLI works outside the repository and defaults to a grouped SWE-bench Verified example.
+
+```sh
+python3 -m pip install .
+mixaudit audit --paper -o demo
+mixaudit audit results.csv --paper --simulate 10000 --seed 42 -o experiment
+```
+
+Alternatively, run `python3 mixaudit.py results.csv --paper -o experiment` without installing. The primary CSV produces two LaTeX tables, two SVG figures, a methods draft, BibTeX and a SHA-256 manifest in `experiment/paper/`. Use a separate destination per experiment. [Paper Mode guide and LaTeX example](docs/paper.md)
+
 ## Monte Carlo reversal probabilities
 
 ```sh

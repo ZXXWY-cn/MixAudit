@@ -5,8 +5,8 @@ type: software
 authors:
   - name: "MixAudit contributors"
 repository-code: "https://github.com/ZXXWY-cn/MixAudit"
-version: "0.7.0"
-doi: "10.5281/zenodo.25245385"
+version: "0.10.0"
+doi: "10.5281/zenodo.25242319"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.25245385"

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mixaudit"
+dynamic = ["version"]
+description = "Audit benchmark ranking sensitivity to changes in test composition"
+readme = "PYPI.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "MixAudit contributors"}]
+keywords = ["evaluation", "benchmark", "ranking", "sensitivity-analysis"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/ZXXWY-cn/MixAudit"
+Demo = "https://zxxwy-cn.github.io/MixAudit/"
+Documentation = "https://github.com/ZXXWY-cn/MixAudit#readme"
+
+[project.scripts]
+mixaudit = "mixaudit:main"
+
+[tool.hatch.version]
+path = "mixaudit.py"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["mixaudit.py", "mixaudit_paper.py"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"examples/swebench_groupings.csv" = "mixaudit_data/examples/swebench_groupings.csv"
+"examples/swebench_instances.csv" = "mixaudit_data/examples/swebench_instances.csv"
+"report.html" = "mixaudit_data/report.html"
+"examples/swebench.csv" = "mixaudit_data/examples/swebench.csv"
+
+[tool.hatch.build.targets.sdist]
+include = ["/*.py", "/report.html", "/examples", "/docs", "/README*.md", "/PYPI.md", "/CITATION.cff", "/LICENSE", "/pyproject.toml"]

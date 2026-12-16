@@ -2,13 +2,21 @@
 import argparse
 import csv
 import json
+import io
 import math
+import sys
+import mixaudit_paper
 from bisect import bisect_right
 import webbrowser
 from collections import Counter
 from fractions import Fraction as F
 from itertools import accumulate, combinations
 from pathlib import Path
+
+__version__ = "0.10.0"
+DATA = Path(__file__).resolve().parent
+if (DATA / "mixaudit_data").is_dir():
+    DATA = DATA / "mixaudit_data"
 
 INSTANCE_ID_COLS = ("task_id", "instance_id")
 INSTANCE_GROUP_COLS = ("group", "repo", "category", "subject")
@@ -43,28 +51,34 @@ def read_counts(path):
     return models, sizes, counts
 
 
-def read_instances(path):
+def read_instances(path, fields=(), selected=None, snapshot=None):
     """Read per-instance 0/1 outcomes: task_id,group,model1,model2,..."""
-    with open(path, encoding="utf-8-sig", newline="") as f:
+    source = (io.StringIO(snapshot, newline="") if snapshot is not None
+              else open(path, encoding="utf-8-sig", newline=""))
+    with source as f:
         reader = csv.reader(f)
         header = [s.strip() for s in next(reader, [])]
-        if len(header) < 4 or header[0] not in INSTANCE_ID_COLS or header[1] not in INSTANCE_GROUP_COLS:
+        start = 1 + (len(fields) or 1)
+        if fields and set(header[1:start]) != set(fields):
+            raise ValueError("List every grouping column between task_id and the model scores in --group-by")
+        column = header.index(selected) if fields else 1
+        if len(header) < start+2 or header[0] not in INSTANCE_ID_COLS or (not fields and header[1] not in INSTANCE_GROUP_COLS):
             raise ValueError("Expected task_id,group,model1,model2,...")
         if not all(header) or len(set(header)) != len(header):
             raise ValueError("Column names must be unique and nonempty")
-        models = header[2:]
+        models = header[start:]
         sizes, counts, seen_ids, instances = {}, {}, set(), []
         for i, row in enumerate(reader, 2):
             if not row or not any(c.strip() for c in row):
                 continue
             if len(row) != len(header):
                 raise ValueError(f"Row {i}: wrong column width")
-            tid, group = row[0].strip(), row[1].strip()
+            tid, group = row[0].strip(), row[column].strip()
             if not tid or tid in seen_ids or not group:
                 raise ValueError(f"Row {i}: missing/duplicate task_id or missing group")
             seen_ids.add(tid)
             try:
-                vals = [int(c) for c in row[2:]]
+                vals = [int(c) for c in row[start:]]
             except ValueError as e:
                 raise ValueError(f"Row {i}: expected 0/1 integer outcomes") from e
             if any(v not in (0, 1) for v in vals):
@@ -246,12 +260,73 @@ def paired_bootstrap(instances, order, n_resamples=1000, seed=42):
     }
 
 
-def audit(path, min_ratio=None, max_ratio=None, locked=(), bootstrap=1000, seed=42):
+def edit_distances(instances, order, include_ids=False):
+    """Exact item-weighted deletions and replacements with arbitrary binary outcomes."""
+    rows, n = [], len(instances)
+    for a,b in combinations(order, 2):
+        wins = [tid for tid, _, row in instances if row[a] > row[b]]
+        losses = sum(row[b] > row[a] for _, _, row in instances)
+        gap = len(wins) - losses
+        if gap == 0:
+            continue
+        # Deleting a win lowers the gap by one. Keep the remainder nonempty.
+        reverse = gap+1 if losses else None
+        row = dict(leader=a, challenger=b, gap=gap, leader_only=len(wins),
+                   challenger_only=losses, delete_tie=gap if gap<n else None,
+                   delete_reverse=reverse, replace_tie=(gap+1)//2,
+                   replace_reverse=gap//2+1)
+        if include_ids:
+            row["leader_only_ids"] = wins
+        rows.append(row)
+    return rows
+
+
+def grouping_summary(field, r):
+    curve = stability_curve(r, (F(1,20),))
+    point = curve["points"][0]
+    costs = [m[3] for m in r["margins"] if m[4]=="reversible"]
+    return dict(field=field, groups=len(r["sizes"]), smallest=min(r["sizes"].values()),
+                equal_flips=len(r["scenarios"][1]["flips"]),
+                min_tv_pct=pct(min(costs)) if costs else None,
+                v5_pct=pct(point["ratio"]) if curve["total_non_tied"] else None)
+
+
+def audit(path, min_ratio=None, max_ratio=None, locked=(), bootstrap=1000, seed=42,
+          retain_pairs=False, group_by=None, edits=False, edit_ids=False):
+    """Audit one CSV. With multiple group fields the first is the primary view."""
+    if isinstance(group_by, str):
+        group_by = group_by.split(",")
+    fields = tuple(g.strip() for g in (group_by or ()))
+    if len(fields) != len(set(fields)) or not all(fields):
+        raise ValueError("Grouping fields must be distinct and nonempty")
+    if len(fields)>1 and locked:
+        raise ValueError("Use --lock with a single grouping only. Labels differ across partitions.")
+    # Project every partition from the same snapshot even if the file changes.
+    snapshot = Path(path).read_bytes().decode("utf-8-sig") if fields else None
+    views = []
+    for field in fields or (None,):
+        view = _audit(path, min_ratio, max_ratio, locked, 0 if views else bootstrap,
+                      seed, retain_pairs, fields, field, (edits or edit_ids) and not views,
+                      edit_ids, snapshot)
+        if views:
+            # The pooled paired bootstrap does not depend on group memberships.
+            view["bootstrap"] = views[0]["bootstrap"]
+        views.append(view)
+    primary = views[0]
+    if fields:
+        primary["groupings"] = [grouping_summary(f,r) for f,r in zip(fields,views)]
+        primary["alternatives"] = views[1:]
+    return primary
+
+
+def _audit(path, min_ratio, max_ratio, locked, bootstrap, seed, retain_pairs,
+           fields, field, edits, edit_ids, snapshot):
     if bootstrap < 0:
         raise ValueError("bootstrap must be >= 0")
-    kind = _csv_kind(path)
-    if kind == "instances":
-        models, sizes, counts, instances = read_instances(path)
+    kind = "instances" if fields else _csv_kind(path)
+    if fields or kind == "instances":
+        models, sizes, counts, instances = read_instances(path, fields, field, snapshot)
+        kind = "instances"
     else:
         models, sizes, counts = read_counts(path)
         instances = None
@@ -321,7 +396,20 @@ def audit(path, min_ratio=None, max_ratio=None, locked=(), bootstrap=1000, seed=
         "max_ratio": None if max_r is None else float(max_r),
         "locked": sorted(locked_set),
     }
-    return dict(unit="units" if kind == "units" else "tasks", models=order, sizes=sizes, local=local, scenarios=scenarios,
+    extra = {}
+    if edits:
+        if instances is None:
+            raise ValueError("Minimum edits require paired binary observations")
+        extra["edits"] = edit_distances(instances, order, edit_ids)
+    if retain_pairs:
+        if instances is None:
+            raise ValueError("Joint analysis requires per-instance task_id,group,model1,model2,... binary CSV")
+        # Keep outcome vectors in ranked model order without identifiers or row order.
+        strata = {g: [] for g in sizes}
+        for _, g, outcomes in instances:
+            strata[g].append("".join(str(outcomes[m]) for m in order))
+        extra["strata"] = {g: sorted(rows) for g, rows in strata.items()}
+    return dict(**extra, unit="units" if kind == "units" else "tasks", models=order, sizes=sizes, local=local, scenarios=scenarios,
                 thresholds=thresholds, margins=margins, constraints=constraints,
                 rank_intervals=intervals, bootstrap=boot)
 
@@ -368,8 +456,26 @@ def _frequency(count, draws):
                       1 if count == draws else (center+half)/scale])
 
 
-def simulate(result, draws=10000, budget=0.05, seed=42):
-    """Independent bounded radial draws from original weights, holding rates fixed."""
+def _stratified_scores(strata, w, mix, rng, model_count):
+    original = [0.0] * model_count
+    shifted = [0.0] * model_count
+    for rows, weight, new_weight in zip(strata, w, mix):
+        n = len(rows)
+        # One common row index for all models preserves paired dependence.
+        counts = Counter(rows[int(next(rng)*n)] for _ in range(n))
+        totals = [0]*model_count
+        for pattern, count in counts.items():
+            for j, bit in enumerate(pattern):
+                if bit == "1":
+                    totals[j] += count
+        for j, count in enumerate(totals):
+            original[j] += weight * (count/n)
+            shifted[j] += new_weight * (count/n)
+    return original, shifted
+
+
+def simulate(result, draws=10000, budget=0.05, seed=42, joint=False):
+    """Bounded radial draws with optional within-group paired resampling."""
     if type(draws) is not int or not 1 <= draws <= 1000000:
         raise ValueError("draws must be an integer from 1 to 1000000")
     if not 0 <= budget <= 1 or type(seed) is not int or not 0 <= seed <= 0xffffffff:
@@ -385,21 +491,42 @@ def simulate(result, draws=10000, budget=0.05, seed=42):
     base = result["scenarios"][0]["scores"]
     pairs = [(i,j) for i,j in combinations(range(len(names)), 2)
              if base[names[i]] > base[names[j]]]
-    hits, any_hits = [0]*len(pairs), 0
-    rng = _mulberry32(seed)
-    for _ in range(draws if pairs else 0):
-        mix = _draw_mix(w, low, high, free, budget, rng)
-        scores = [sum(x*y for x,y in zip(mix, row)) for row in rates]
+    def record(hits, scores):
         changed = False
-        for k,(i,j) in enumerate(pairs):
+        for k, (i,j) in enumerate(pairs):
             if scores[j] - scores[i] > 1e-12:
                 hits[k] += 1
                 changed = True
-        any_hits += changed
-    return dict(method="relative-radial-v1", draws=draws, budget=budget, seed=seed,
-                constraints=c, any_flip=_frequency(any_hits, draws) if pairs else None,
-                pairs=[dict(a=names[i], b=names[j], **_frequency(n, draws))
-                       for (i,j),n in zip(pairs,hits)])
+        hits[-1] += changed
+
+    def stats(hits):
+        return dict(any_flip=_frequency(hits[-1], draws) if pairs else None,
+                    pairs=[dict(a=names[i], b=names[j], **_frequency(hits[k], draws))
+                           for k,(i,j) in enumerate(pairs)])
+
+    hits = [0]*(len(pairs)+1)
+    rng = _mulberry32(seed)
+    if joint:
+        if not result.get("strata"):
+            raise ValueError("Use audit(..., retain_pairs=True) with paired binary data")
+        strata = [result["strata"][g] for g in groups]
+        resample_seed = seed ^ 0x9E3779B9
+        sample_rng = _mulberry32(resample_seed)
+        sampled, combined = hits.copy(), hits.copy()
+    for _ in range(draws if pairs else 0):
+        mix = _draw_mix(w, low, high, free, budget, rng)
+        record(hits, [sum(x*y for x,y in zip(mix, row)) for row in rates])
+        if joint:
+            original, shifted = _stratified_scores(strata, w, mix, sample_rng, len(names))
+            record(sampled, original)
+            record(combined, shifted)
+    output = dict(method="relative-radial-v1", draws=draws, budget=budget, seed=seed,
+                  constraints=c, **stats(hits))
+    if joint:
+        output.update(resampling="paired-within-group-v1", resample_seed=resample_seed,
+                      singleton_groups=[g for g in groups if result["sizes"][g] == 1],
+                      sampling=stats(sampled), joint=stats(combined))
+    return output
 
 
 def pct(value):
@@ -431,6 +558,26 @@ def export(result, destination, lang="zh", presets=None):
             writer = csv.writer(f)
             writer.writerow(header)
             writer.writerows(rows)
+
+    for name, columns in (
+        ("edits", ["leader","challenger","gap","leader_only","challenger_only","delete_tie",
+                   "delete_reverse","replace_tie","replace_reverse"]),
+        ("groupings", ["field","groups","smallest","equal_flips","min_tv_pct","v5_pct"]),
+    ):
+        path = folder/(name+".csv")
+        if name not in result and path.is_file():
+            with path.open(encoding="utf-8-sig", errors="replace") as fh:
+                header = fh.readline(512).rstrip()
+            if header in (",".join(columns), ",".join(columns+["leader_only_ids"])):
+                i = 1
+                while (folder/f"{name}.previous.{i}.csv").exists():
+                    i += 1
+                path.rename(folder/f"{name}.previous.{i}.csv")
+        if name in result:
+            if name == "edits" and any("leader_only_ids" in x for x in result[name]):
+                columns.append("leader_only_ids")
+            write(name+".csv", columns, ([json.dumps(row[k], ensure_ascii=False)
+                  if k=="leader_only_ids" else row[k] for k in columns] for row in result[name]))
 
     write("scores.csv", ["scenario","strict_reversals",*models],
           ([s["name"],len(s["flips"]),*[pct(s["scores"][m]) for m in models]]
@@ -478,7 +625,7 @@ def export(result, destination, lang="zh", presets=None):
             print("Archived previous simulation results")
     if simulation:
         sim_path.write_text(json.dumps(simulation, indent=2) + "\n", encoding="utf-8")
-    template = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
+    template = (DATA / "report.html").read_text(encoding="utf-8")
     payload = {**result, "lang": lang}
     if presets:
         payload["presets"] = presets
@@ -487,9 +634,15 @@ def export(result, destination, lang="zh", presets=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["audit"]:
+        argv = argv[1:]
+    parser = argparse.ArgumentParser(description=__doc__, prog="mixaudit [audit]")
+    parser.add_argument("--version", action="version", version="mixaudit " + __version__)
+    parser.add_argument("--paper", action="store_true",
+                        help="Export tables, figures, citation and reproducibility metadata for the primary CSV")
     parser.add_argument("csv", nargs="?", type=Path,
-                        default=Path(__file__).parent/"examples"/"swebench.csv")
+                        default=None)
     parser.add_argument("-o","--out",default="mix-report")
     parser.add_argument("--lang", choices=("zh", "en"), default="zh",
                         help="Initial report UI language (zh or en)")
@@ -509,11 +662,27 @@ def main(argv=None):
                         help="Additional preset dataset in LABEL=PATH form (repeatable)")
     parser.add_argument("--open", dest="open_browser", action="store_true",
                         help="Open the generated index.html in the default browser")
+    parser.add_argument("--group-by", help="Comma-separated group columns between task_id and models")
+    parser.add_argument("--edits", action="store_true", help="Compute exact pairwise item edit counts")
+    parser.add_argument("--edit-ids", action="store_true", help="Include leader-only task IDs in edits CSV and HTML")
+    parser.add_argument("--joint", action="store_true",
+                        help="Compare sampling, reweighting and both (binary CSV, default 1000 draws)")
     parser.add_argument("--simulate", type=int, metavar="N", help="Monte Carlo draws for the primary dataset")
     parser.add_argument("--tv-budget", type=float, default=0.05, help="simulation TV cap in [0,1] (default 0.05)")
     args = parser.parse_args(argv)
+    if args.csv is None:
+        example = "swebench_instances.csv" if args.joint or args.edits or args.edit_ids else "swebench.csv"
+        if args.group_by:
+            example = "swebench_groupings.csv"
+        args.csv = DATA / "examples" / example
+    if args.joint and args.simulate is None:
+        args.simulate = 1000
     try:
         protected = ["index.html", "scores.csv", "thresholds.csv", "margins.csv", "bootstrap.csv", "simulation.json"]
+        protected.extend(["groupings.csv", "edits.csv"])
+        if args.paper:
+            protected.extend(["paper/joint.tex","paper/edits.tex","paper/groupings.tex"])
+            protected.extend("paper/" + name for name in mixaudit_paper.FILES)
         inputs = [args.csv] + [Path(spec.partition("=")[2].strip()) for spec in args.bundle if "=" in spec]
         targets = [Path(args.out)/name for name in protected]
         if any(src.resolve() == dst.resolve() or
@@ -521,11 +690,19 @@ def main(argv=None):
                for src in inputs for dst in targets):
             parser.error("Choose a different output folder to preserve your input")
         r = audit(args.csv, min_ratio=args.min_ratio, max_ratio=args.max_ratio,
-                  locked=args.locked, bootstrap=args.bootstrap, seed=args.seed)
+                  locked=args.locked, bootstrap=args.bootstrap, seed=args.seed, retain_pairs=args.joint,
+                  group_by=args.group_by, edits=args.edits, edit_ids=args.edit_ids)
         if args.simulate is not None:
-            r["simulation"] = simulate(r, args.simulate, args.tv_budget, args.seed)
+            r["simulation"] = simulate(r, args.simulate, args.tv_budget, args.seed, joint=args.joint)
             event = r["simulation"]["any_flip"]
-            print("P(any strict reversal):", "N/A" if event is None else f"{event['probability']:.2%}")
+            if args.joint:
+                sim = r["simulation"]
+                for label, part in [("Sampling", sim["sampling"]), ("Joint", sim["joint"])]:
+                    item = part["any_flip"]
+                    print(label + " P(any strict reversal):", "N/A" if item is None else format(item["probability"], ".2%"))
+                if sim["singleton_groups"]:
+                    print("No within-group variation for singletons:", ", ".join(sim["singleton_groups"]))
+            print("Reweighting P(any strict reversal):", "N/A" if event is None else f"{event['probability']:.2%}")
         elif args.tv_budget != 0.05:
             parser.error("--tv-budget requires --simulate")
         presets = None
@@ -543,7 +720,16 @@ def main(argv=None):
                 b_res = audit(Path(b_path), min_ratio=args.min_ratio, max_ratio=args.max_ratio,
                               bootstrap=args.bootstrap, seed=args.seed)
                 presets.append({"label": lbl, "data": b_res})
+        for item in r.get("groupings", []):
+            print("Grouping:", item)
+        if "edits" in r:
+            possible = [v["delete_reverse"] for v in r["edits"] if v["delete_reverse"]]
+            print("Minimum deletions for a strict reversal:", min(possible) if possible else "N/A")
         export(r, args.out, lang=args.lang, presets=presets)
+        if args.paper:
+            paper_dir = Path(args.out) / "paper"
+            mixaudit_paper.write(r, stability_curve(r), args.csv, paper_dir, __version__)
+            print("Paper materials:", paper_dir.resolve())
     except (ValueError, OSError, csv.Error) as e:
         parser.error(str(e))
     report_path = (Path(args.out)/"index.html").resolve()

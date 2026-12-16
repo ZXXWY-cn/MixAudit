@@ -120,6 +120,7 @@ tbody tr.active-row{background:#eef7f5}
   </div>
   <div class="actions">
     <button id="downloadSampleBtn" class="sm" type="button"></button>
+    <label class="tiny"><span id="fieldsLabel"></span> <input id="fieldsInput" type="text" placeholder="repo,difficulty" style="max-width:145px"></label>
     <button id="pickCsvBtn" class="sm" type="button"></button>
     <button id="resetSampleBtn" class="sm" type="button" hidden></button>
   </div>
@@ -243,6 +244,16 @@ tbody tr.active-row{background:#eef7f5}
     <svg id="stabilitySvg" viewBox="0 0 640 220" role="img" aria-label="Rank stability curve"></svg>
   </div>
 </section>
+<section id="partitionPanel" hidden>
+  <div class="line"><h2 id="partitionTitle"></h2><select id="partitionSelect" aria-label="Grouping"></select></div>
+  <p id="partitionNote"></p>
+  <div class="table-box" style="overflow:auto"><table id="partitionTable"></table></div>
+</section>
+<section id="editsPanel" hidden>
+  <h2 id="editsTitle"></h2>
+  <p id="editsNote"></p>
+  <div class="table-box" style="max-height:330px;overflow:auto"><table id="editsTable"></table></div>
+</section>
 <section id="mcPanel">
   <div class="line"><h2 id="mcTitle"></h2><button id="mcSave" class="sm" hidden>JSON ↓</button></div>
   <small id="mcExplain"></small>
@@ -250,8 +261,10 @@ tbody tr.active-row{background:#eef7f5}
     <label><span id="mcNLabel"></span> <input type="number" id="mcN" min="1" max="1000000" value="10000" style="width:100px"></label>
     <label><span id="mcTVLabel"></span> <input type="number" id="mcTV" min="0" max="100" step="any" value="5" style="width:85px"> %</label>
     <label><span id="mcSeedLabel"></span> <input type="number" id="mcSeed" min="0" max="4294967295" value="42" style="width:118px"></label>
+    <label><input type="checkbox" id="mcJoint"> <span id="mcJointLabel"></span></label>
     <button id="mcRun"></button>
   </div>
+  <p id="mcNote" class="tiny"></p>
   <strong id="mcStat" role="status"></strong>
   <div class="table-box" style="max-height:320px;overflow:auto;margin-top:10px"><table id="mcTable"></table></div>
 </section>
@@ -806,7 +819,7 @@ function recomputeMargins() {
 function mulberry32(seed) {
   let t = seed >>> 0;
   return () => {
-    t += 0x6D2B79F5;
+    t = (t + 0x6D2B79F5) >>> 0;
     let r = Math.imul(t ^ (t >>> 15), 1 | t);
     r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
@@ -821,7 +834,8 @@ function frequency(count, draws) {
 }
 
 // Snapshot bounds and rates. Advance identical independent draws in UI-sized batches.
-function simulationJob(draws, budget, seed) {
+let pairedStrata=null;
+function simulationJob(draws, budget, seed, strata=null) {
   const keys=[...groups].sort(), bounds=activeBoundsMap(), rand=mulberry32(seed);
   const w=keys.map(g=>origWeights[g]), d=w.map(()=>0);
   const free=keys.map((g,i)=>i).filter(i=>!lockedGroups.has(keys[i]));
@@ -831,7 +845,40 @@ function simulationJob(draws, budget, seed) {
   models.forEach((a,i)=>models.forEach((b,j)=>{
     if (i<j && base[a]>base[b]) pairs.push({i,j,a,b,count:0});
   }));
-  let any=0, done=pairs.length ? 0 : draws;
+  const sampleSeed=(seed ^ 0x9E3779B9)>>>0, resample=mulberry32(sampleSeed);
+  const rows=strata && keys.map(g=>strata[g].map(pattern=>Array.from(pattern,Number)));
+  const counts=()=>new Float64Array(pairs.length+1);
+  const shifted=counts(), sampled=counts(), combined=counts();
+  let done=pairs.length ? 0 : draws;
+  function record(hits,scores) {
+    let changed=false;
+    pairs.forEach(({i,j},k)=>{
+      if (scores[j]-scores[i]>eps) {hits[k]++;changed=true;}
+    });
+    if (changed) hits[pairs.length]++;
+  }
+  function stats(hits) {
+    return {any_flip:pairs.length ? frequency(hits[pairs.length],draws) : null,
+      pairs:pairs.map(({a,b},k)=>({a,b,...frequency(hits[k],draws)}))};
+  }
+  function pairedDraw(mix) {
+    const original=models.map(()=>0), both=models.map(()=>0);
+    const totals=models.map(()=>0);
+    for (let g=0;g<rows.length;g++) {
+      totals.fill(0);
+      const group=rows[g], n=group.length;
+      for (let k=0;k<n;k++) {
+        const selected=group[Math.floor(resample()*n)];
+        for (let j=0;j<totals.length;j++) totals[j]+=selected[j];
+      }
+      for (let j=0;j<totals.length;j++) {
+        original[j]+=w[g]*(totals[j]/n);
+        both[j]+=mix[g]*(totals[j]/n);
+      }
+    }
+    record(sampled,original);
+    record(combined,both);
+  }
   function draw() {
     let mean=0,mass=0;
     for (const i of free) {d[i]=rand(); mean+=w[i]*d[i]; mass+=w[i];}
@@ -841,22 +888,24 @@ function simulationJob(draws, budget, seed) {
       norm+=Math.abs(d[i]);
       if (d[i]) limit=Math.min(limit,(bounds[keys[i]][d[i]>0?1:0]-w[i])/d[i]);
     }
-    const radius=norm>1e-15 ? rand()*Math.min(limit,2*budget/norm) : 0;
-    const scores=rates.map(row=>row.reduce((s,y,i)=>s+(w[i]+radius*d[i])*y,0));
-    let changed=false;
-    for (const p of pairs) if (scores[p.j]-scores[p.i]>eps) {p.count++;changed=true;}
-    if (changed) any++;
+    const radius=free.length>1 && norm>1e-15 ? rand()*Math.min(limit,2*budget/norm) : 0;
+    const mix=w.map((v,i)=>v+radius*d[i]);
+    record(shifted,rates.map(row=>row.reduce((s,y,i)=>s+mix[i]*y,0)));
+    if (rows) pairedDraw(mix);
   }
   return {
     step(n) {
-      if (!budget || free.length<2) done=draws;
+      if (!rows && (!budget || free.length<2)) done=draws;
       const end=Math.min(draws,done+n);
       while (done<end) {draw(); done++;}
       return done;
     },
-    result:()=>({method:'relative-radial-v1',draws,budget,seed,constraints,
-      any_flip:pairs.length ? frequency(any,draws) : null,
-      pairs:pairs.map(p=>({a:p.a,b:p.b,...frequency(p.count,draws)}))})
+    result() {
+      const out={method:'relative-radial-v1',draws,budget,seed,constraints,...stats(shifted)};
+      if (rows) Object.assign(out,{resampling:'paired-within-group-v1',resample_seed:sampleSeed,
+        singleton_groups:keys.filter(g=>strata[g].length===1),sampling:stats(sampled),joint:stats(combined)});
+      return out;
+    }
   };
 }
 
@@ -870,6 +919,13 @@ function showSimulation() {
   $('mcNLabel').textContent=zh?'模拟次数':'Draws';
   $('mcTVLabel').textContent=zh?'TV 上限':'TV cap';
   $('mcSeedLabel').textContent=zh?'随机种子':'Seed';
+  $('mcJoint').disabled=!pairedStrata;
+  $('mcJointLabel').textContent=zh?'联合不确定性分析':'Joint uncertainty';
+  const singles=pairedStrata ? Object.keys(pairedStrata).filter(g=>pairedStrata[g].length===1) : [];
+  $('mcNote').textContent=!pairedStrata ?
+    (zh?'联合分析需要逐题 0/1 CSV，或用 --joint 生成报告。':'Joint analysis requires a per-item binary CSV or a report generated with --joint.') :
+    ($('mcJoint').checked ? (zh?'按组有放回抽题，所有模型共用题号。锁定组仍参与抽样。':'Paired resampling within groups, including weight-locked groups.')+
+      (singles.length ? (zh?' 单题组无法估计组内波动：':' No within-group variation for singletons: ')+singles.join(', ') : '') : '');
   $('mcRun').textContent=zh?'运行模拟':'Run simulation';
   $('mcSave').hidden=!mcResult;
   table.replaceChildren();
@@ -879,6 +935,26 @@ function showSimulation() {
   const interval=p=>p.ci95.map(pct).join(' – ');
   const event=mcResult.any_flip;
   if (!event) {stat.textContent=zh?'N/A · 所有模型原始得分并列':'N/A · All baseline scores tied';return;}
+  if (mcResult.joint) {
+    const labels=zh?['仅抽样','仅调权','联合']:['Sampling','Reweighting','Joint'];
+    const series=[mcResult.sampling,mcResult,mcResult.joint];
+    stat.textContent=(zh?'至少一对反转':'Any reversal')+' · '+mcResult.draws+' '+(zh?'次模拟':'draws');
+    const head=table.createTHead().insertRow();
+    for (const title of [zh?'原领先者':'Leader',zh?'挑战者':'Challenger',...labels]) add(head,title,'','th');
+    const body=table.createTBody();
+    function row(a,b,events) {
+      const tr=body.insertRow();
+      add(tr,a,'','td');add(tr,b,'','td');
+      for (const e of events) {
+        const cell=add(tr,pct(e.probability),'num','td');
+        add(cell,'95% CI '+interval(e),'tiny','div');
+      }
+    }
+    row(zh?'至少一对':'Any pair','—',series.map(x=>x.any_flip));
+    mcResult.joint.pairs.map((p,k)=>({...p,k})).sort((a,b)=>b.count-a.count)
+      .forEach(p=>row(p.a,p.b,series.map(x=>x.pairs[p.k])));
+    return;
+  }
   stat.textContent=(zh?'至少一对反转 ':'Any reversal ')+pct(event.probability)+
     '  ('+event.count+' / '+mcResult.draws+')  ·  95% CI '+interval(event);
   const head=table.createTHead().insertRow();
@@ -1000,13 +1076,87 @@ function runPairedBootstrap(instances, order, nResamples = 1000, seed = 42) {
   return {resamples: nResamples, seed, models: modelsOut, pairs: pairsOut};
 }
 
-function auditFromCsvText(text) {
-  const rows = parseCsv(text);
+function auditFromCsvText(text, fieldText='') {
+  const rows=parseCsv(text);
+  if (!fieldText.trim()) return auditRows(rows);
+  const fields=fieldText.split(',').map(x=>x.trim());
+  const head=(rows[0]||[]).map(x=>x.trim()), start=fields.length+1;
+  if (!['task_id','instance_id'].includes(head[0]) || head.length<start+2 ||
+      fields.some(x=>!x || !head.slice(1,start).includes(x)) || new Set(fields).size!==fields.length ||
+      head.some(x=>!x) || new Set(head).size!==head.length) {
+    throw Error('List each grouping column between task_id and the model scores once.');
+  }
+  const views=fields.map(field=>{
+    const i=head.indexOf(field);
+    const projected=rows.map((row,k)=>{
+      if (!k) return [head[0],field,...head.slice(start)];
+      if (!row.some(v=>v.trim())) return [];
+      if (row.length!==head.length) throw Error('Wrong column count at row '+(k+1));
+      return [row[0],row[i],...row.slice(start)];
+    });
+    return auditRows(projected,true);
+  });
+  const primary=views[0];
+  primary.groupings=views.map((view,i)=>{
+    const costs=view.margins.filter(m=>m[4]==='reversible').map(m=>m[3]);
+    const n=view.margins.filter(m=>m[4]!=='already_tied').length;
+    return {field:fields[i],groups:Object.keys(view.sizes).length,smallest:Math.min(...Object.values(view.sizes)),
+      equal_flips:view.scenarios[1].flips.length,min_tv_pct:costs.length?100*Math.min(...costs):null,
+      v5_pct:n?100*costs.filter(c=>.05-c>eps).length/n:null};
+  });
+  primary.alternatives=views.slice(1);
+  return primary;
+}
+
+let partitionRoot=null, partitionIndex=0;
+function renderPartitions() {
+  const zh=lang==='zh', root=partitionRoot;
+  const summary=root.groupings, edits=root.edits;
+  function table(id, titles, rows) {
+    const t=$(id);
+    t.replaceChildren();
+    const h=t.createTHead().insertRow();
+    for (const title of titles) add(h,title,'','th');
+    const body=t.createTBody();
+    for (const row of rows) {
+      const tr=body.insertRow();
+      for (const x of row) add(tr,x??'—','','td');
+    }
+  }
+  $('partitionPanel').hidden=!summary;
+  if (summary) {
+    $('partitionTitle').textContent=zh?'分组方式敏感性':'Grouping sensitivity';
+    $('partitionNote').textContent=zh?'相同题目与模型，按导入时的约束比较。等权为无约束参照。切换分组会重置手动调权。':'Same items and models, using initial bounds. Equal weighting is unconstrained. Switching resets manual changes.';
+    const sel=$('partitionSelect');
+    sel.replaceChildren();
+    summary.forEach((x,i)=>sel.add(new Option(x.field,String(i))));
+    sel.selectedIndex=partitionIndex;
+    const percent=x=>x==null?'—':x.toFixed(4)+'%';
+    table('partitionTable',zh?['分组字段','组数','最小组题数','等权反转对数','最小 TV','V(5%)']:
+      ['Field','Groups','Smallest group','Equal flips','Min TV','V(5%)'],
+      summary.map((x,i)=>[(i===partitionIndex?'● ':'')+x.field,x.groups,x.smallest,x.equal_flips,percent(x.min_tv_pct),percent(x.v5_pct)]));
+  }
+  $('editsPanel').hidden=!edits;
+  if (edits) {
+    $('editsTitle').textContent=zh?'最少修改题数':'Minimum item edits';
+    $('editsNote').textContent=zh?'以原始逐题排名为准，排除并列。删除后至少保留一题，破折号表示不可达。替换假设新题结果可任意指定，是理论下界。调权约束不适用于修改题目。':
+      'Original item scores, excluding ties. Deletions must leave a nonempty set. A dash means impossible. Replacements assume arbitrary new outcomes and give a theoretical lower bound. Weight constraints do not apply.';
+    const labels=zh?['领先者','挑战者','题差','删除打平','删除反转','替换打平','替换反转']:['Leader','Challenger','Gap','Delete to tie','Delete to flip','Replace to tie','Replace to flip'];
+    const ids=edits.some(e=>e.leader_only_ids);
+    if (ids) labels.push(zh?'仅领先者答对的题号':'Leader-only IDs');
+    if (!edits.length) $('editsNote').textContent=zh?'所有模型原始得分并列。':'All original scores tied.';
+    table('editsTable', labels, [...edits].sort((a,b)=>(a.delete_reverse??Infinity)-(b.delete_reverse??Infinity))
+      .map(e=>[e.leader,e.challenger,e.gap,e.delete_tie,e.delete_reverse,e.replace_tie,e.replace_reverse,...(ids?[e.leader_only_ids.join(', ')]:[])]));
+  }
+}
+
+function auditRows(rows, projected=false) {
+
   if (!rows.length) throw new Error('Empty CSV file');
   const header = rows[0].map(s => s.trim());
   const isInst = header.length >= 4 &&
     (header[0] === 'task_id' || header[0] === 'instance_id') &&
-    ['group', 'repo', 'category', 'subject'].includes(header[1]);
+    (projected || ['group', 'repo', 'category', 'subject'].includes(header[1]));
 
   if (!isInst && (header.length < 4 || !['tasks', 'units'].includes(header[1]))) {
     throw new Error('Expected header group,tasks,model1,model2,... or task_id,group,model1,model2,...');
@@ -1015,9 +1165,9 @@ function auditFromCsvText(text) {
     throw new Error('Column names must be unique and nonempty');
   }
   const rawModels = header.slice(2);
-  const rawSizes = {};
-  const counts = {};
-  const instances = [];
+  const rawSizes = Object.create(null);
+  const counts = Object.create(null);
+  const instances = [], membership = [];
   const seenIds = new Set();
 
   for (let idx = 1; idx < rows.length; idx++) {
@@ -1041,6 +1191,7 @@ function auditFromCsvText(text) {
       rawSizes[g] = (rawSizes[g] || 0) + 1;
       if (!counts[g]) counts[g] = Object.fromEntries(rawModels.map(m => [m, 0]));
       rawModels.forEach((m, mi) => { counts[g][m] += vals[mi]; });
+      membership.push(g);
       instances.push(Object.fromEntries(rawModels.map((m, mi) => [m, vals[mi]])));
     } else {
       const g = row[0].trim();
@@ -1149,6 +1300,17 @@ function auditFromCsvText(text) {
     const status = minG > eps ? 'dominant' : (cost === null ? 'infeasible' : (minG < -eps ? 'reversible' : 'tie_only'));
     mList.push([a, b, gap, cost, status, moves]);
   }
+  const strata=isInst ? Object.fromEntries(gNames.map(g=>[g,[]])) : null;
+  if (strata) {
+    instances.forEach((row,i)=>strata[membership[i]].push(order.map(m=>row[m]).join('')));
+    for (const g of gNames) strata[g].sort();
+  }
+  const edits=isInst ? pairs.filter(([a,b])=>solved[a]>solved[b]).map(([a,b])=>{
+    const gap=solved[a]-solved[b], wins=instances.filter(row=>row[a]>row[b]).length;
+    return {leader:a,challenger:b,gap,leader_only:wins,challenger_only:wins-gap,
+      delete_tie:gap<tot?gap:null,delete_reverse:wins>gap?gap+1:null,
+      replace_tie:Math.ceil(gap/2),replace_reverse:Math.floor(gap/2)+1};
+  }) : null;
   const boot = isInst ? runPairedBootstrap(instances, order, 1000, 42) : null;
   return {
     models: order,
@@ -1158,7 +1320,7 @@ function auditFromCsvText(text) {
     scenarios: scList,
     thresholds: thrList,
     margins: mList,
-    bootstrap: boot
+    bootstrap: boot, strata, edits
   };
 }
 
@@ -1454,6 +1616,8 @@ function renderLatex() {
 }
 
 function applyLabels() {
+  $('fieldsLabel').textContent=lang==='zh'?'导入分组列（可选）':'Group fields (optional)';
+  renderPartitions();
   showSimulation();
   const t = I18N[lang];
   document.documentElement.lang = t.htmlLang;
@@ -2425,7 +2589,12 @@ function onConstraintsChanged() {
   render(false);
 }
 
-function loadDataset(dataset, sourceName, builtIn = false) {
+function loadDataset(dataset, sourceName, builtIn = false, index=0) {
+  partitionRoot=dataset;
+  partitionIndex=index;
+  if (index) dataset=partitionRoot.alternatives[index-1];
+  pairedStrata=dataset.strata || null;
+  $('mcJoint').checked=!!(pairedStrata && (!dataset.simulation || dataset.simulation.joint));
   resetSimulation(dataset.simulation || null);
   scaled = dataset.unit === 'units';
   models = dataset.models;
@@ -2476,7 +2645,7 @@ function handleCsvFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const parsed = auditFromCsvText(String(reader.result));
+      const parsed = auditFromCsvText(String(reader.result),$('fieldsInput').value);
       loadDataset(parsed, file.name || 'custom.csv', false);
     } catch (err) {
       $('csvError').textContent = String(err && err.message ? err.message : err);
@@ -2541,7 +2710,8 @@ function downloadSampleCsv() {
 }
 
 // Wire events
-for (const id of ['mcN','mcTV','mcSeed']) $(id).oninput=()=>resetSimulation();
+$('partitionSelect').onchange=()=>loadDataset(partitionRoot,activeSourceName,isBuiltInDataset,$('partitionSelect').selectedIndex);
+for (const id of ['mcN','mcTV','mcSeed','mcJoint']) $(id).oninput=()=>resetSimulation();
 $('mcRun').onclick=()=>{
   for (const id of ['mcN','mcTV','mcSeed']) {
     $(id).required=true;
@@ -2549,8 +2719,9 @@ $('mcRun').onclick=()=>{
   }
   resetSimulation();
   const ticket=mcTicket, n=Number($('mcN').value);
-  const job=simulationJob(n,Number($('mcTV').value)/100,Number($('mcSeed').value));
-  const batch=Math.max(1,Math.min(500,Math.floor(100000/(models.length*(groups.length+models.length)))));
+  const input=$('mcJoint').checked ? pairedStrata : null;
+  const job=simulationJob(n,Number($('mcTV').value)/100,Number($('mcSeed').value),input);
+  const batch=Math.max(1,Math.min(500,Math.floor(200000/(models.length*(groups.length+models.length+(input ? total : 0))))));
   function advance() {
     if (ticket!==mcTicket) return;
     const done=job.step(batch);

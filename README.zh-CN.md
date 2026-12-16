@@ -13,6 +13,38 @@ MixAudit 是一个零第三方依赖的离线评测排名敏感性分析工具�
 
 👉 **[在线演示](https://zxxwy-cn.github.io/MixAudit/)** · 也可以拖入自己的 CSV，在浏览器内离线计算。
 
+## 最少修改题数与分组敏感性
+
+```sh
+python3 mixaudit.py --group-by repo,repo_size --edits --paper -o sensitivity
+```
+
+默认示例对同一批 500 道 SWE-bench Verified 题按仓库、仓库入选题量分组。查看 `edits.csv` 和 `groupings.csv`。每对模型独立计算，删除要求保留至少一题，替换允许新题取得任意二元结果，给出理论下界。原始并列排除。使用 `--edit-ids` 会把仅领先者答对的题号写入 CSV 和网页。
+
+自有数据格式为 `task_id,repo,difficulty,A,B`，模型列使用 0/1。用 `--group-by repo,difficulty` 列出模型前所有分组字段，首项为主分组。网页可在导入前填写相同字段，按不同分组切换。[算法与限制](docs/edits.md)
+
+## 联合不确定性分析
+
+在源码目录运行下方命令，或安装后使用 `mixaudit audit` 替代 `python3 mixaudit.py`。默认使用 SWE-bench Verified 的 500 条逐题结果。
+
+```sh
+python3 mixaudit.py --joint --simulate 10000 --tv-budget 0.05 --seed 42 --paper -o joint-report
+```
+
+报告同时比较仅组内配对抽样、仅调权和两者联合时的严格排名反转概率。结果依赖抽样和扰动假设。单题组无法反映组内波动。仅支持逐题 0/1 数据。启用后 HTML 会保存按组排序的模型答题向量，不含题号，分享前请检查。详见[方法和限制](docs/joint.md)。
+
+## 安装和论文材料导出
+
+在解压后的项目根目录执行以下命令。安装后可在任意目录运行，省略输入文件时使用内置的 SWE-bench Verified 分组示例。
+
+```sh
+python3 -m pip install .
+mixaudit audit --paper -o demo
+mixaudit audit results.csv --paper --simulate 10000 --seed 42 -o experiment
+```
+
+也可以免安装运行 `python3 mixaudit.py results.csv --paper -o experiment`。打开 `experiment/paper/` 查看两张 LaTeX 表格、两张 SVG 图、英文方法说明、BibTeX 和 SHA-256 复现记录。仅处理主 CSV，等权和移除分组是无约束参照。每次实验请使用独立输出目录。[论文模板及安装说明](docs/paper.md)
+
 ## 蒙特卡洛排名反转概率
 
 ```sh

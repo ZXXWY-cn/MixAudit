@@ -76,6 +76,10 @@ class RobustnessTests(unittest.TestCase):
         code = template.split("<script>")[1].split("// Wire events")[0].replace("/*DATA*/", "'{}'")
         # Execute the actual CSV reader, constrained solver and simulation without DOM setup.
         code += """
+// Exercise wraparound beyond the JS safe-integer range of an unmasked accumulator.
+const longStream=mulberry32(42);
+for(let i=0;i<5000000;i++) longStream();
+if(longStream()!==EXPECTED_NEXT) throw Error('Mulberry32 drift');
 const cases=JSON.parse(require('fs').readFileSync(0,'utf8'));
 console.log(JSON.stringify(cases.map(c=>{
   const r=auditFromCsvText(c.csv);
@@ -87,12 +91,14 @@ console.log(JSON.stringify(cases.map(c=>{
   lockedGroups=new Set(c.bounds.locked);
   unconstrainedMargins=r.margins; initialRankIntervals=[];
   recomputeMargins();
-  const job=simulationJob(300,.2,123); job.step(17); job.step(283);
+  const job=simulationJob(300,.2,123,r.strata); job.step(17); job.step(283);
   return {models,sizes,local,scenarios,bootstrap:r.bootstrap,thresholds:r.thresholds,
     margins:margins.map(m=>m.slice(0,5)),rankIntervals,
     stability:stabilityMetrics().points,simulation:job.result()};
 })));
 """
+        expected_next = next(_mulberry32(42 + 5000000*0x6D2B79F5))
+        code = code.replace("EXPECTED_NEXT", str(expected_next))
         script = self.root / "parity.js"
         script.write_text(code, encoding="utf-8")
         cases, expected = [], []
@@ -100,13 +106,13 @@ console.log(JSON.stringify(cases.map(c=>{
         for path in paths:
             r = audit(path, bootstrap=0)
             for opts in ({}, dict(min_ratio=.5,max_ratio=2,locked=[next(iter(r["sizes"]))])):
-                r = audit(path, **opts)
+                r = audit(path, retain_pairs=path.stem=="swebench_instances", **opts)
                 cases.append(dict(csv=path.read_text(encoding="utf-8"),bounds=r["constraints"]))
                 fields = {k:r[k] for k in ("models","sizes","local","scenarios","thresholds","bootstrap")}
                 fields.update(margins=[m[:5] for m in r["margins"]], rankIntervals=r["rank_intervals"],
                               stability=[dict(eps=v["epsilon"],reversible=v["reversible"],ratio=v["ratio"])
                                          for v in stability_curve(r)["points"]],
-                              simulation=simulate(r,300,.2,123))
+                              simulation=simulate(r,300,.2,123,joint="strata" in r))
                 expected.append(fields)
         raw = subprocess.check_output(["node",str(script)],input=json.dumps(cases).encode(),timeout=60)
         actual = json.loads(raw)
