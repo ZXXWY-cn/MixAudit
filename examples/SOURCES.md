@@ -55,3 +55,7 @@ For your own evaluation, prepare a CSV headed `task_id,group` with one row such 
 python3 import_humaneval.py groups.csv A=a_eval_results.json B=b_eval_results.json -o paired.csv
 python3 mixaudit.py paired.csv -o human-report
 ```
+
+## SWE-bench grouping comparison
+
+[swebench_groupings.csv](swebench_groupings.csv) copies the IDs, 500 outcomes per model and repository labels from swebench_instances.csv above. The group column is renamed repo. The added repo_size field bins the number of items per repository into small (1–9), medium (10–49) and large (50+). This is a second view of the same snapshot.
